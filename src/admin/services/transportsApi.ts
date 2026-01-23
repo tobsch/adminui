@@ -74,6 +74,16 @@ export interface SnapcastClient {
   latency?: number;
 }
 
+export interface SqueezeliteClient {
+  id: string;
+  playerId: string;
+  name?: string;
+  address?: string | null;
+  port?: number | null;
+  state?: string | null;
+  connected?: boolean;
+}
+
 export type SpotifyDeviceResponse = {
   devices?: SpotifyDevice[];
 };
@@ -190,6 +200,16 @@ export async function discoverSnapcastClients(): Promise<SnapcastClient[]> {
   const payload = await requestJson<{ clients?: SnapcastClient[] }>(`${API_BASE}/transports/snapcast/clients`, {
     errorMessage: 'Failed to discover Snapcast clients',
   });
+  return payload.clients ?? [];
+}
+
+export async function discoverSqueezeliteClients(): Promise<SqueezeliteClient[]> {
+  const payload = await requestJson<{ clients?: SqueezeliteClient[] }>(
+    `${API_BASE}/transports/squeezelite/clients`,
+    {
+      errorMessage: 'Failed to discover Squeezelite players',
+    },
+  );
   return payload.clients ?? [];
 }
 

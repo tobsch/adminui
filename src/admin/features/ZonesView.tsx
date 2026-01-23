@@ -10,6 +10,7 @@ import {
   discoverSonosDevices,
   discoverSendspinClients,
   discoverSnapcastClients,
+  discoverSqueezeliteClients,
   setSnapcastClientLatency,
   discoverSpotifyDevices,
   type AirplayDevice,
@@ -17,6 +18,7 @@ import {
   type SonosDevice,
   type SendspinClient,
   type SnapcastClient,
+  type SqueezeliteClient,
   type SpotifyDevice,
 } from '../services/transportsApi';
 import type { ZoneInputConfig, ZoneTransportConfig } from '@/domain/config/types';
@@ -1169,6 +1171,11 @@ function ZoneOutputEditor({
   const [sendspinClients, setSendspinClients] = React.useState<SendspinClient[] | null>(null);
   const [discoveringSendspin, setDiscoveringSendspin] = React.useState(false);
   const [sendspinError, setSendspinError] = React.useState<string | null>(null);
+  const [squeezeliteClients, setSqueezeliteClients] = React.useState<SqueezeliteClient[] | null>(
+    null,
+  );
+  const [discoveringSqueezelite, setDiscoveringSqueezelite] = React.useState(false);
+  const [squeezeliteError, setSqueezeliteError] = React.useState<string | null>(null);
   const [sonosDevices, setSonosDevices] = React.useState<SonosDevice[] | null>(null);
   const [discoveringSonos, setDiscoveringSonos] = React.useState(false);
   const [sonosError, setSonosError] = React.useState<string | null>(null);
@@ -1192,6 +1199,18 @@ function ZoneOutputEditor({
       ? fieldValues.clientId || (primary as any)?.clientId || ''
       : primary?.id === 'sendspin'
         ? (primary as any)?.clientId ?? ''
+        : '';
+  const activeSqueezeliteId =
+    selectedId === 'squeezelite'
+      ? fieldValues.playerId || (primary as any)?.playerId || ''
+      : primary?.id === 'squeezelite'
+        ? (primary as any)?.playerId ?? ''
+        : '';
+  const activeSqueezeliteName =
+    selectedId === 'squeezelite'
+      ? fieldValues.playerName || (primary as any)?.playerName || ''
+      : primary?.id === 'squeezelite'
+        ? (primary as any)?.playerName ?? ''
         : '';
   const activeSonosHost =
     selectedId === 'sonos'
@@ -1225,10 +1244,18 @@ function ZoneOutputEditor({
     return { primary: base.trim() };
   };
 
+  const normalizeValue = (value: string | undefined): string => (value ?? '').trim().toLowerCase();
+
   const tailLabel = (value: string | undefined): string => {
     if (!value) return '';
     const tokens = value.split(/[-.]/).map((part) => part.trim()).filter(Boolean);
     return tokens.length ? tokens[tokens.length - 1] : value.trim();
+  };
+  const formatSqueezeliteMeta = (client: SqueezeliteClient): string => {
+    const state = client.state ? client.state.replace(/_/g, ' ') : '';
+    const address = client.address ? `${client.address}${client.port ? `:${client.port}` : ''}` : '';
+    const parts = [state, address].filter(Boolean);
+    return parts.length ? parts.join(' · ') : 'Squeezelite';
   };
   const activeSendspinCastLabel =
     (selectedId === 'sendspin' ? fieldValues.name : undefined) ||
@@ -1255,6 +1282,7 @@ function ZoneOutputEditor({
   const isAirplay = selectedDefinition?.id === 'airplay';
   const isGoogleCast = selectedDefinition?.id === 'googleCast';
   const isSendspin = selectedDefinition?.id === 'sendspin';
+  const isSqueezelite = selectedDefinition?.id === 'squeezelite';
   const isSnapcast = selectedDefinition?.id === 'snapcast';
   const isSonos = selectedDefinition?.id === 'sonos';
 
@@ -1274,6 +1302,11 @@ function ZoneOutputEditor({
       setSendspinError(null);
       setDiscoveringSendspin(false);
     }
+    if (!isSqueezelite) {
+      setSqueezeliteClients(null);
+      setSqueezeliteError(null);
+      setDiscoveringSqueezelite(false);
+    }
     if (!isSonos) {
       setSonosDevices(null);
       setSonosError(null);
@@ -1284,7 +1317,7 @@ function ZoneOutputEditor({
       setSnapcastError(null);
       setDiscoveringSnapcast(false);
     }
-  }, [isAirplay, isGoogleCast, isSendspin, isSonos, isSnapcast]);
+  }, [isAirplay, isGoogleCast, isSendspin, isSqueezelite, isSonos, isSnapcast]);
 
   React.useEffect(() => {
     if (isAirplay && !airplayDevices && !discoveringAirplay) {
@@ -1309,6 +1342,12 @@ function ZoneOutputEditor({
       void handleSendspinDiscovery();
     }
   }, [isSendspin, sendspinClients, discoveringSendspin]);
+
+  React.useEffect(() => {
+    if (isSqueezelite && !squeezeliteClients && !discoveringSqueezelite) {
+      void handleSqueezeliteDiscovery();
+    }
+  }, [isSqueezelite, squeezeliteClients, discoveringSqueezelite]);
 
   React.useEffect(() => {
     if (isSonos && !sonosDevices && !discoveringSonos) {
@@ -1368,6 +1407,14 @@ function ZoneOutputEditor({
       void handleSendspinDiscovery();
       return;
     }
+    if (nextId === 'squeezelite') {
+      onChange(null);
+      setSqueezeliteClients(null);
+      setSqueezeliteError(null);
+      setDiscoveringSqueezelite(false);
+      void handleSqueezeliteDiscovery();
+      return;
+    }
     if (nextId === 'sonos') {
       onChange(null);
       setSonosDevices(null);
@@ -1396,7 +1443,14 @@ function ZoneOutputEditor({
       onChange(null);
       return;
     }
-    if (selectedId === 'airplay' || selectedId === 'googleCast' || selectedId === 'sendspin') return;
+    if (
+      selectedId === 'airplay' ||
+      selectedId === 'googleCast' ||
+      selectedId === 'sendspin' ||
+      selectedId === 'squeezelite'
+    ) {
+      return;
+    }
     persist(selectedId, fieldValues);
   }
 
@@ -1608,6 +1662,42 @@ function ZoneOutputEditor({
 
   const summary = primary ? describe(primary) : 'No output';
 
+  async function handleSqueezeliteDiscovery(): Promise<void> {
+    if (!isSqueezelite || discoveringSqueezelite) return;
+    setDiscoveringSqueezelite(true);
+    setSqueezeliteError(null);
+    try {
+      const clients = await discoverSqueezeliteClients();
+      setSqueezeliteClients(clients);
+      if (!clients.length) {
+        setSqueezeliteError('No Squeezelite players connected.');
+      }
+    } catch (err) {
+      setSqueezeliteClients([]);
+      setSqueezeliteError(
+        err instanceof Error ? err.message : typeof err === 'string' ? err : 'Discovery failed',
+      );
+    } finally {
+      setDiscoveringSqueezelite(false);
+    }
+  }
+
+  function applySqueezeliteClient(client: SqueezeliteClient): void {
+    if (!selectedId) {
+      setSelectedId('squeezelite');
+    }
+    const payload: ZoneTransportConfig = {
+      id: 'squeezelite',
+      playerId: client.playerId,
+      playerName: client.name,
+    };
+    setFieldValues({
+      playerId: client.playerId,
+      playerName: client.name || '',
+    });
+    onChange(payload);
+  }
+
   async function handleSnapcastDiscovery(): Promise<void> {
     if (!isSnapcast || discoveringSnapcast) return;
     setDiscoveringSnapcast(true);
@@ -1668,6 +1758,7 @@ function ZoneOutputEditor({
     sendspin: '/providers/sendspin.svg',
     snapcast: '/providers/snapcast.svg',
     sonos: '/providers/sonos.svg',
+    squeezelite: '/providers/squeezelite.svg',
   };
   const airplayLoaded = airplayDevices !== null;
   const airplayDeviceItems = airplayDevices ?? [];
@@ -1732,6 +1823,20 @@ function ZoneOutputEditor({
     activeSendspinId && sendspinDeviceItems.find((client) => client.clientId === activeSendspinId);
   const activeSendspinLabel =
     activeSendspinMatch?.name || tailLabel(activeSendspinId);
+  const squeezeliteLoaded = squeezeliteClients !== null;
+  const squeezeliteDeviceItems = squeezeliteClients ?? [];
+  const activeSqueezeliteMatch = activeSqueezeliteId
+    ? squeezeliteDeviceItems.find((client) => client.playerId === activeSqueezeliteId)
+    : activeSqueezeliteName
+      ? squeezeliteDeviceItems.find(
+          (client) => normalizeValue(client.name) === normalizeValue(activeSqueezeliteName),
+        )
+      : undefined;
+  const activeSqueezeliteLabel =
+    activeSqueezeliteMatch?.name ||
+    fieldValues.playerName ||
+    ((primary as any)?.playerName as string | undefined) ||
+    tailLabel(activeSqueezeliteId);
   const snapcastLoaded = snapcastClients !== null;
   const snapcastDeviceItems = snapcastClients ?? [];
   const activeSnapcastIds = (fieldValues.clientIds ?? '')
@@ -1751,6 +1856,36 @@ function ZoneOutputEditor({
       ]
     : activeSendspinId
       ? [{ device: activeSendspinMatch, host: activeSendspinId, active: true }]
+      : [];
+  const squeezeliteTiles = squeezeliteLoaded
+    ? [
+        ...squeezeliteDeviceItems.map((client) => ({
+          device: client,
+          host: client.playerId,
+          active: activeSqueezeliteId
+            ? client.playerId === activeSqueezeliteId
+            : activeSqueezeliteName
+              ? normalizeValue(client.name) === normalizeValue(activeSqueezeliteName)
+              : false,
+        })),
+        ...(!activeSqueezeliteMatch && (activeSqueezeliteId || activeSqueezeliteName)
+          ? [
+              {
+                device: activeSqueezeliteMatch,
+                host: activeSqueezeliteId || activeSqueezeliteName,
+                active: true,
+              },
+            ]
+          : []),
+      ]
+    : activeSqueezeliteId || activeSqueezeliteName
+      ? [
+          {
+            device: activeSqueezeliteMatch,
+            host: activeSqueezeliteId || activeSqueezeliteName,
+            active: true,
+          },
+        ]
       : [];
   const sonosTiles = sonosLoaded
     ? [
@@ -1807,7 +1942,12 @@ function ZoneOutputEditor({
           {definitions.length === 0 && (
             <p className="zone-detail-text muted">No transports are available for this build.</p>
           )}
-          {selectedDefinition && !isAirplay && !isGoogleCast && !isSendspin && !isSnapcast && (
+          {selectedDefinition &&
+            !isAirplay &&
+            !isGoogleCast &&
+            !isSendspin &&
+            !isSqueezelite &&
+            !isSnapcast && (
             <div className="zone-output-fields">
               {selectedDefinition.fields.map((field) => (
                 <label key={field.id} className="zone-output-field">
@@ -2175,6 +2315,78 @@ function ZoneOutputEditor({
             </div>
           </div>
         )}
+        {isSqueezelite && (
+          <div className="zone-output-discovery">
+            <div className="zone-output-discovery-panel zone-output-discovery-panel--visible">
+              <div className="zone-output-discovery-panel__header">
+                <div className="zone-output-discovery-panel__title-stack">
+                  <p className="zone-output-step zone-output-step--inline">Step 2 · Select a device</p>
+                  <p className="zone-output-discovery-panel__title">Connected Squeezelite players</p>
+                  <p className="zone-output-discovery-panel__copy">Tap a player to route audio.</p>
+                  <p className="zone-output-discovery-panel__error" aria-live="polite">
+                    {squeezeliteError || ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="zone-output-modal__action"
+                  onClick={() => void handleSqueezeliteDiscovery()}
+                  disabled={saving || discoveringSqueezelite}
+                >
+                  {discoveringSqueezelite ? 'Refreshing…' : 'Refresh list'}
+                </button>
+              </div>
+              <div className="zone-output-device-grid">
+                {squeezeliteTiles.map((item, index) => {
+                  const client = item.device;
+                  if (!client) {
+                    return (
+                      <div
+                        key={`squeezelite-active-${item.host || index}`}
+                        className="zone-output-device is-active"
+                      >
+                        <span className="zone-output-device__badge">Active</span>
+                        <span className="zone-output-device__name">
+                          {activeSqueezeliteLabel || 'Squeezelite player'}
+                        </span>
+                        <span className="zone-output-device__type">Squeezelite</span>
+                      </div>
+                    );
+                  }
+                  const friendly = parseFriendlyName(client.name || client.playerId);
+                  return (
+                    <button
+                      key={client.playerId}
+                      type="button"
+                      className={`zone-output-device${item.active ? ' is-active' : ''}`}
+                      onClick={() => applySqueezeliteClient(client)}
+                      disabled={saving}
+                    >
+                      {item.active && <span className="zone-output-device__badge">Active</span>}
+                      <span className="zone-output-device__name">{friendly.primary}</span>
+                      <span className="zone-output-device__type">
+                        {friendly.secondary || formatSqueezeliteMeta(client)}
+                      </span>
+                    </button>
+                  );
+                })}
+                {(discoveringSqueezelite ||
+                  (!squeezeliteLoaded && squeezeliteDeviceItems.length === 0)) &&
+                  Array.from({ length: 3 }).map((_, idx) => (
+                    <div
+                      key={`squeezelite-placeholder-${idx}`}
+                      className={`zone-output-device zone-output-device--placeholder${discoveringSqueezelite ? ' zone-output-device--discovering' : ''}`}
+                    >
+                      <span className="zone-output-device__name">Squeezelite player</span>
+                      <span className="zone-output-device__type">
+                        {discoveringSqueezelite ? 'Discovering…' : 'No players connected'}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          </div>
+        )}
         {isSnapcast && (
           <div className="zone-output-discovery">
             <div className="zone-output-discovery-panel zone-output-discovery-panel--visible">
@@ -2432,6 +2644,12 @@ function describeTransport(config: ZoneTransportConfig | null): string {
       const first = clientIds.split(',')[0]?.trim();
       if (first) return normalizeOutputName(first);
     }
+  }
+  if (id === 'squeezelite') {
+    const playerName = readStringField(record, 'playerName');
+    if (playerName) return normalizeOutputName(playerName);
+    const playerId = readStringField(record, 'playerId');
+    if (playerId) return normalizeOutputName(playerId);
   }
   if (id === 'dlna') {
     const host = readStringField(record, 'host');
