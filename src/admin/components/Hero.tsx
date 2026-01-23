@@ -1,6 +1,8 @@
 import React, { JSX } from 'react';
 import './Hero.css';
 import { fetchStatus, StatusResponse } from '../services/statusApi';
+import { usePolling } from '../hooks/usePolling';
+import { formatUptime } from '../utils/format';
 
 type StatusTone = 'success' | 'warn' | 'error' | 'muted';
 const APP_TITLE = 'lox-audioserver';
@@ -9,35 +11,19 @@ export default function Hero(): JSX.Element {
   const [info, setInfo] = React.useState<StatusResponse | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
-  React.useEffect(() => {
-    let cancelled = false;
-    let timer: number | undefined;
-    const controller = new AbortController();
-
-    const load = async () => {
-      try {
-        const status = await fetchStatus(controller.signal);
-        if (cancelled) return;
-        setInfo(status);
-        setError(null);
-      } catch (err) {
-        if (cancelled) return;
-        setError(err instanceof Error ? err.message : String(err));
-      } finally {
-        if (!cancelled && typeof window !== 'undefined') {
-          timer = window.setTimeout(load, 5000);
-        }
-      }
-    };
-
-    void load();
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-      if (timer) window.clearTimeout(timer);
-    };
+  const pollStatus = React.useCallback(async (signal?: AbortSignal): Promise<void> => {
+    try {
+      const status = await fetchStatus(signal);
+      if (signal?.aborted) return;
+      setInfo(status);
+      setError(null);
+    } catch (err) {
+      if (signal?.aborted) return;
+      setError(err instanceof Error ? err.message : String(err));
+    }
   }, []);
+
+  usePolling(pollStatus, { delay: 5000 });
 
   const status = React.useMemo((): { label: string; tone: StatusTone } => {
     if (error) return { label: 'Unavailable', tone: 'error' };
@@ -111,21 +97,4 @@ export default function Hero(): JSX.Element {
 
     </div>
   );
-}
-
-function formatUptime(seconds?: number): string | null {
-  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return null;
-  const totalSeconds = Math.floor(seconds);
-  const totalMinutes = Math.floor(totalSeconds / 60);
-  const totalHours = Math.floor(totalMinutes / 60);
-  const days = Math.floor(totalHours / 24);
-  const hours = totalHours % 24;
-  const minutes = totalMinutes % 60;
-
-  const parts: string[] = [];
-  if (days > 0) parts.push(`${days}d`);
-  if (hours > 0) parts.push(`${hours}h`);
-  if (minutes > 0 || parts.length === 0) parts.push(`${minutes}m`);
-
-  return parts.slice(0, 2).join(' ');
 }

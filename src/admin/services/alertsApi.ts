@@ -1,45 +1,29 @@
 import { API_BASE } from '../config/apiConfig';
+import type { AlertFile, AlertListResponse } from '../types/api';
+import { requestJson, requestOk } from './http';
 
-export type AlertFile = {
-  id: string;
-  filename: string;
-  url: string;
-  hasBackup?: boolean;
-};
-
-type AlertListResponse = {
-  alerts?: AlertFile[];
-};
+export type { AlertFile, AlertListResponse };
 
 export async function fetchAlertFiles(): Promise<AlertListResponse> {
-  const res = await fetch(`${API_BASE}/alerts/files`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to load alerts');
-  }
-  return (await res.json()) as AlertListResponse;
+  return requestJson(`${API_BASE}/alerts/files`, {
+    errorMessage: 'Failed to load alerts',
+  });
 }
 
 export async function uploadAlertFile(alertId: string, base64Data: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/alerts/files/${encodeURIComponent(alertId)}`, {
+  await requestOk(`${API_BASE}/alerts/files/${encodeURIComponent(alertId)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ data: base64Data }),
+    errorMessage: 'Failed to update alert',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to update alert');
-  }
 }
 
 export async function revertAlertFile(alertId: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/alerts/files/${encodeURIComponent(alertId)}/revert`, {
+  await requestOk(`${API_BASE}/alerts/files/${encodeURIComponent(alertId)}/revert`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({}),
+    errorMessage: 'Failed to revert alert',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to revert alert');
-  }
 }

@@ -6,7 +6,7 @@ import './components/Tabs.css';
 import './components/SectionCard.css';
 
 /**
- * Bootstraps the lightweight admin SPA used for future management features.
+ * Bootstraps the lightweight admin SPA.
  */
 const root = document.getElementById('root');
 

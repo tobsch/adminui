@@ -1,26 +1,12 @@
 import { API_BASE } from '../config/apiConfig';
+import type { GroupRecord, GroupsResponse } from '../types/api';
+import { requestJson } from './http';
 
-export type GroupRecord = {
-  leader: number;
-  leaderName: string;
-  members: number[];
-  memberNames: string[];
-  backend: string;
-  externalId: string | null;
-  source: string;
-  updatedAt: number;
-};
-
-export type GroupsResponse = {
-  groups?: GroupRecord[];
-};
+export type { GroupRecord, GroupsResponse };
 
 export async function fetchGroups(): Promise<GroupRecord[]> {
-  const res = await fetch(`${API_BASE}/groups`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to fetch groups');
-  }
-  const data = (await res.json()) as GroupsResponse;
+  const data = await requestJson<GroupsResponse>(`${API_BASE}/groups`, {
+    errorMessage: 'Failed to fetch groups',
+  });
   return data.groups ?? [];
 }

@@ -1,4 +1,5 @@
 import { API_BASE } from '../config/apiConfig';
+import { requestJson } from './http';
 import type { TransportConfigDefinition } from '@/ports/OutputsTypes';
 
 type TransportDefinitionsResponse = {
@@ -115,22 +116,16 @@ export interface SonosDevice {
 }
 
 export async function getTransportDefinitions(): Promise<TransportConfigDefinition[]> {
-  const res = await fetch(`${API_BASE}/transports`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to load transports');
-  }
-  const payload = (await res.json()) as TransportDefinitionsResponse;
+  const payload = await requestJson<TransportDefinitionsResponse>(`${API_BASE}/transports`, {
+    errorMessage: 'Failed to load transports',
+  });
   return payload.transports ?? [];
 }
 
 export async function discoverAirplayDevices(): Promise<AirplayDevice[]> {
-  const res = await fetch(`${API_BASE}/transports/airplay/devices`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to discover AirPlay devices');
-  }
-  const payload = (await res.json()) as AirplayDeviceResponse;
+  const payload = await requestJson<AirplayDeviceResponse>(`${API_BASE}/transports/airplay/devices`, {
+    errorMessage: 'Failed to discover AirPlay devices',
+  });
   return payload.devices ?? [];
 }
 
@@ -139,12 +134,9 @@ export async function discoverGoogleCastDevices(host?: string): Promise<GoogleCa
     host && host.trim().length > 0
       ? `${API_BASE}/transports/googlecast/devices?host=${encodeURIComponent(host.trim())}`
       : `${API_BASE}/transports/googlecast/devices`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to discover Google Cast devices');
-  }
-  const payload = (await res.json()) as GoogleCastDeviceResponse;
+  const payload = await requestJson<GoogleCastDeviceResponse>(url, {
+    errorMessage: 'Failed to discover Google Cast devices',
+  });
   return payload.devices ?? [];
 }
 
@@ -153,12 +145,9 @@ export async function discoverDlnaDevices(host?: string): Promise<DlnaDevice[]> 
     host && host.trim().length > 0
       ? `${API_BASE}/transports/dlna/devices?host=${encodeURIComponent(host.trim())}`
       : `${API_BASE}/transports/dlna/devices`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to discover DLNA devices');
-  }
-  const payload = (await res.json()) as DlnaDeviceResponse;
+  const payload = await requestJson<DlnaDeviceResponse>(url, {
+    errorMessage: 'Failed to discover DLNA devices',
+  });
   return payload.devices ?? [];
 }
 
@@ -177,42 +166,30 @@ export async function discoverSonosDevices(params?: {
   const url = suffix
     ? `${API_BASE}/transports/sonos/devices?${suffix}`
     : `${API_BASE}/transports/sonos/devices`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to discover Sonos devices');
-  }
-  const payload = (await res.json()) as SonosDeviceResponse;
+  const payload = await requestJson<SonosDeviceResponse>(url, {
+    errorMessage: 'Failed to discover Sonos devices',
+  });
   return payload.devices ?? [];
 }
 
 export async function discoverSendspinClients(): Promise<SendspinClient[]> {
-  const res = await fetch(`${API_BASE}/transports/sendspin/clients`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to discover Sendspin clients');
-  }
-  const payload = (await res.json()) as SendspinClientResponse;
+  const payload = await requestJson<SendspinClientResponse>(`${API_BASE}/transports/sendspin/clients`, {
+    errorMessage: 'Failed to discover Sendspin clients',
+  });
   return payload.clients ?? [];
 }
 
 export async function discoverSendspinSources(): Promise<SendspinClient[]> {
-  const res = await fetch(`${API_BASE}/transports/sendspin/sources`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to discover Sendspin sources');
-  }
-  const payload = (await res.json()) as SendspinClientResponse;
+  const payload = await requestJson<SendspinClientResponse>(`${API_BASE}/transports/sendspin/sources`, {
+    errorMessage: 'Failed to discover Sendspin sources',
+  });
   return payload.clients ?? [];
 }
 
 export async function discoverSnapcastClients(): Promise<SnapcastClient[]> {
-  const res = await fetch(`${API_BASE}/transports/snapcast/clients`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to discover Snapcast clients');
-  }
-  const payload = (await res.json()) as { clients?: SnapcastClient[] };
+  const payload = await requestJson<{ clients?: SnapcastClient[] }>(`${API_BASE}/transports/snapcast/clients`, {
+    errorMessage: 'Failed to discover Snapcast clients',
+  });
   return payload.clients ?? [];
 }
 
@@ -220,49 +197,38 @@ export async function setSnapcastClientLatency(
   clientId: string,
   latency: number,
 ): Promise<{ latency: number }> {
-  const res = await fetch(`${API_BASE}/snapcast/clients/${encodeURIComponent(clientId)}/latency`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ latency }),
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to update Snapcast latency');
-  }
-  const payload = (await res.json()) as { latency?: number };
+  const payload = await requestJson<{ latency?: number }>(
+    `${API_BASE}/snapcast/clients/${encodeURIComponent(clientId)}/latency`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ latency }),
+      errorMessage: 'Failed to update Snapcast latency',
+    },
+  );
   return { latency: payload.latency ?? latency };
 }
 
 export async function discoverSpotifyDevices(): Promise<SpotifyDevice[]> {
-  const res = await fetch(`${API_BASE}/transports/spotify/devices`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to discover Spotify devices');
-  }
-  const payload = (await res.json()) as SpotifyDeviceResponse;
+  const payload = await requestJson<SpotifyDeviceResponse>(`${API_BASE}/transports/spotify/devices`, {
+    errorMessage: 'Failed to discover Spotify devices',
+  });
   return payload.devices ?? [];
 }
 
 export async function discoverMusicAssistantPlayers(): Promise<MusicAssistantPlayer[]> {
-  const res = await fetch(`${API_BASE}/transports/musicassistant/devices`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to discover Music Assistant players');
-  }
-  const payload = (await res.json()) as MusicAssistantPlayerResponse;
+  const payload = await requestJson<MusicAssistantPlayerResponse>(`${API_BASE}/transports/musicassistant/devices`, {
+    errorMessage: 'Failed to discover Music Assistant players',
+  });
   return payload.devices ?? [];
 }
 
 export async function pingTransport(host: string, port?: number): Promise<{ reachable: boolean }> {
   const body = { host, port };
-  const res = await fetch(`${API_BASE}/transports/ping`, {
+  return requestJson(`${API_BASE}/transports/ping`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    errorMessage: 'Ping failed',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Ping failed');
-  }
-  return (await res.json()) as { reachable: boolean };
 }

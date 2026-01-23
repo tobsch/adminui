@@ -1,4 +1,5 @@
 import { API_BASE } from '../config/apiConfig';
+import { requestJson, requestOk } from './http';
 import type { ZoneInputConfig, ZoneTransportConfig } from '@/domain/config/types';
 
 export type ZoneUpdatePayload = {
@@ -106,27 +107,21 @@ export type ZoneStatesResponse = {
 };
 
 export async function updateZones(zones: ZoneUpdatePayload[]): Promise<void> {
-  const res = await fetch(`${API_BASE}/config/zones`, {
+  await requestOk(`${API_BASE}/config/zones`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ zones }),
+    errorMessage: 'Failed to update zones',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to update zones');
-  }
 }
 
 async function postZoneMaintenance(path: string, errorMessage: string): Promise<void> {
-  const res = await fetch(`${API_BASE}${path}`, {
+  await requestOk(`${API_BASE}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({}),
+    errorMessage,
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || errorMessage);
-  }
 }
 
 export async function purgeFavorites(): Promise<void> {
@@ -146,23 +141,22 @@ export async function purgeZoneRecents(zoneId: number): Promise<void> {
 }
 
 export async function copyZoneFavorites(sourceZoneId: number, destinationZoneIds: number[]): Promise<void> {
-  const res = await fetch(`${API_BASE}/zones/${sourceZoneId}/favorites/copy`, {
+  await requestOk(`${API_BASE}/zones/${sourceZoneId}/favorites/copy`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ destinations: destinationZoneIds }),
+    errorMessage: 'Failed to copy favorites',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to copy favorites');
-  }
 }
 
 export async function fetchZoneStates(): Promise<{ map: Record<number, ZonePlaybackState>; system?: ZoneStatesResponse['system'] }> {
-  const res = await fetch(`${API_BASE}/zones/states`);
-  if (!res.ok) {
-    throw new Error('Failed to fetch zone states');
-  }
-  const payload = (await res.json()) as ZoneStatesResponse | ZonePlaybackState[];
+  const payload = await requestJson<ZoneStatesResponse | ZonePlaybackState[]>(
+    `${API_BASE}/zones/states`,
+    {
+      includeBodyInError: false,
+      errorMessage: 'Failed to fetch zone states',
+    },
+  );
   const list = Array.isArray((payload as any).zones)
     ? (payload as any).zones
     : Array.isArray(payload)

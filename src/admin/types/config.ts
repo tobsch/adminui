@@ -1,0 +1,43 @@
+export type AudioServerExtension = {
+  mac?: string;
+  name?: string;
+};
+
+export type AudioServerConfig = {
+  ip?: string;
+  name?: string;
+  uuid?: string;
+  macId?: string;
+  paired?: boolean;
+  extensions?: AudioServerExtension[];
+};
+
+export type SystemConfig = {
+  miniserver?: {
+    ip?: string;
+    serial?: string;
+  };
+  audioserver?: AudioServerConfig;
+};
+
+export type ContentConfig = {
+  radio?: { tuneInUsername?: string | null };
+  spotify?: { accounts?: unknown[]; bridges?: unknown[]; clientId?: string | null };
+  library?: { enabled?: boolean; autoScan?: boolean };
+};
+
+export type InputsConfig = {
+  lineIn?: { inputs?: unknown[] | null };
+};
+
+export type RootConfig = {
+  system?: SystemConfig;
+  zones?: unknown[];
+  content?: ContentConfig;
+  inputs?: InputsConfig;
+  updatedAt?: string;
+  crc32?: string;
+  rawAudioConfig?: {
+    crc32?: string;
+  };
+};

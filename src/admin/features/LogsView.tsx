@@ -2,7 +2,7 @@ import React from 'react';
 import { fetchLogs, openLogsStream, updateLogLevel } from '../services/logsApi';
 import './LogsView.css';
 
-type LogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug';
+type LogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug' | 'spam';
 
 interface LogsState {
   content: string;
@@ -21,26 +21,6 @@ interface LogsState {
 
 const LOG_VIEW_LIMIT = 250_000;
 const LOG_LEVELS: LogLevel[] = ['none', 'error', 'warn', 'info', 'debug', 'spam'];
-
-function formatBytes(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return '0 B';
-  if (value < 1024) return `${value.toFixed(0)} B`;
-  const units = ['KB', 'MB', 'GB'];
-  let result = value;
-  let unitIndex = 0;
-  while (result >= 1024 && unitIndex < units.length - 1) {
-    result /= 1024;
-    unitIndex++;
-  }
-  return `${result.toFixed(1)} ${units[unitIndex]}`;
-}
-
-function formatTimestamp(value: string | null): string {
-  if (!value) return '';
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return '';
-  return parsed.toLocaleString();
-}
 
 function normalizeLogContent(raw: string): string {
   if (!raw) return '';

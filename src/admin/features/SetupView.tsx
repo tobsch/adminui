@@ -2,28 +2,13 @@ import React from 'react';
 import './SetupView.css';
 import { fetchStatus, StatusResponse } from '../services/statusApi';
 import { clearServerConfig, getConfig, importServerConfig, reinitializeServer, updateAudioServerIp, updateAudioServerMacId } from '../services/setupApi';
+import { usePolling } from '../hooks/usePolling';
+import type { RootConfig } from '../types/config';
+import { formatDuration, formatTimestamp } from '../utils/format';
 
-interface SetupConfig {
-  config: {
-    miniserver?: {
-      ip?: string;
-      serial?: string;
-    };
-    audioserver?: {
-      paired?: boolean;
-      macId?: string;
-    };
-    zones?: unknown[];
-    content?: {
-      radio?: { tuneInUsername?: string | null };
-      spotify?: { accounts?: unknown[]; bridges?: unknown[]; clientId?: string | null };
-      library?: { enabled?: boolean };
-    };
-    inputs?: {
-      lineIn?: { inputs?: unknown[] | null };
-    };
-  };
-}
+type SetupConfig = {
+  config: RootConfig;
+};
 
 export default function SetupView(): JSX.Element {
   const [data, setData] = React.useState<SetupConfig | null>(null);
@@ -48,72 +33,44 @@ export default function SetupView(): JSX.Element {
       .finally(() => setLoading(false));
   }, []);
 
-  React.useEffect(() => {
-    let cancelled = false;
-    let timer: number | undefined;
-    const controller = new AbortController();
-    const load = async () => {
-      try {
-        const info = await fetchStatus(controller.signal);
-        if (!cancelled) setStatus(info);
-      } catch {
-        // ignore; setup tab can still show config data
-      } finally {
-        if (!cancelled) {
-          setStatusLoading(false);
-          if (typeof window !== 'undefined') {
-            timer = window.setTimeout(load, 5000);
-          }
-        }
+  const pollStatus = React.useCallback(async (signal?: AbortSignal): Promise<void> => {
+    try {
+      const info = await fetchStatus(signal);
+      if (signal?.aborted) return;
+      setStatus(info);
+    } catch {
+      // ignore; setup tab can still show config data
+    } finally {
+      if (!signal?.aborted) {
+        setStatusLoading(false);
       }
-    };
-    void load();
-    return () => {
-      cancelled = true;
-      controller.abort();
-      if (timer) window.clearTimeout(timer);
-    };
+    }
   }, []);
 
+  usePolling(pollStatus, { delay: 5000 });
+
   // Keep polling pairing state until paired (mirrors legacy behaviour).
-  React.useEffect(() => {
-    if (!data || typeof window === 'undefined') return;
-    const isPaired = Boolean(data.config?.audioserver?.paired);
-    if (isPaired) return;
+  const pairingEnabled = Boolean(data) && !data?.config?.system?.audioserver?.paired;
+  const pollPairing = React.useCallback(async (signal?: AbortSignal): Promise<number | void> => {
+    try {
+      const cfg = (await getConfig()) as SetupConfig;
+      if (signal?.aborted) return undefined;
+      setData(cfg);
+      const nowPaired = Boolean(cfg.config?.system?.audioserver?.paired);
+      if (!nowPaired) return 5000;
+      return undefined;
+    } catch {
+      return 10000;
+    }
+  }, []);
 
-    let cancelled = false;
-    let timer: number | undefined;
-
-    const poll = async () => {
-      if (cancelled) return;
-      try {
-        const cfg = (await getConfig()) as SetupConfig;
-        if (cancelled) return;
-        setData(cfg);
-        const nowPaired = Boolean(cfg.config?.audioserver?.paired);
-        if (!nowPaired) {
-          timer = window.setTimeout(poll, 5000);
-        }
-      } catch {
-        if (!cancelled) {
-          timer = window.setTimeout(poll, 10000);
-        }
-      }
-    };
-
-    timer = window.setTimeout(poll, 5000);
-
-    return () => {
-      cancelled = true;
-      if (timer) window.clearTimeout(timer);
-    };
-  }, [data]);
+  usePolling(pollPairing, { delay: 5000, enabled: pairingEnabled, immediate: false });
 
   // Sync config when pairing state changes (from status endpoint)
   React.useEffect(() => {
     if (!status) return;
     const statusPaired = Boolean(status.paired);
-    const configPaired = Boolean((data as any)?.config?.audioserver?.paired);
+    const configPaired = Boolean(data?.config?.system?.audioserver?.paired);
     if (statusPaired === configPaired) return;
 
     let cancelled = false;
@@ -131,10 +88,8 @@ export default function SetupView(): JSX.Element {
     };
   }, [status, data]);
 
-  const configuredMacId =
-    ((data as any)?.config?.system?.audioserver?.macId as string | undefined) ?? '';
-  const configuredIp =
-    ((data as any)?.config?.system?.audioserver?.ip as string | undefined) ?? '';
+  const configuredMacId = data?.config?.system?.audioserver?.macId ?? '';
+  const configuredIp = data?.config?.system?.audioserver?.ip ?? '';
 
   React.useEffect(() => {
     if (!macDirty) {
@@ -167,19 +122,19 @@ export default function SetupView(): JSX.Element {
     );
   }
 
-  const cfg = data?.config ?? {};
-  const system = (cfg as any).system ?? {};
+  const cfg: RootConfig = data?.config ?? {};
+  const system = cfg.system ?? {};
   const miniserver = system.miniserver ?? {};
   const audioserver = system.audioserver ?? {};
   const miniserverIp = miniserver.ip ?? '—';
   const miniserverSerial = miniserver.serial ?? '—';
   const audioServerSerial = audioserver.macId ?? status?.serial ?? '—';
   const audioServerIp = audioserver.ip ?? '—';
-  const lastUpdatedRaw = (cfg as any).updatedAt ?? status?.timestamp ?? null;
+  const lastUpdatedRaw = cfg.updatedAt ?? status?.timestamp ?? null;
   const lastUpdated = formatTimestamp(lastUpdatedRaw);
   const configCrc =
-    (cfg as any).crc32 ??
-    (cfg as any).rawAudioConfig?.crc32 ??
+    cfg.crc32 ??
+    cfg.rawAudioConfig?.crc32 ??
     null;
 
   const isPaired = Boolean(status?.paired);
@@ -188,8 +143,8 @@ export default function SetupView(): JSX.Element {
     : Array.isArray(cfg.zones)
       ? cfg.zones.length
       : 0;
-  const contentConfig = (cfg as any).content ?? {};
-  const inputsConfig = (cfg as any).inputs ?? {};
+  const contentConfig = cfg.content ?? {};
+  const inputsConfig = cfg.inputs ?? {};
   const lineInCount = Array.isArray(inputsConfig.lineIn?.inputs) ? inputsConfig.lineIn.inputs.length : 0;
   const spotifyAccountsCount = Array.isArray(contentConfig.spotify?.accounts) ? contentConfig.spotify.accounts.length : 0;
   const spotifyBridgesCount = Array.isArray(contentConfig.spotify?.bridges) ? contentConfig.spotify.bridges.length : 0;
@@ -204,24 +159,6 @@ export default function SetupView(): JSX.Element {
   const ipTrimmed = ipInput.trim();
   const ipChanged = ipTrimmed !== configuredIp.trim();
   const ipValid = ipTrimmed.length > 0;
-
-  function formatTimestamp(value: string | null | undefined): string | null {
-    if (!value || typeof value !== 'string') return null;
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return null;
-    return date.toLocaleString();
-  }
-
-  function formatDuration(value: number | undefined): string | null {
-    if (!Number.isFinite(value)) return null;
-    const totalSeconds = Math.max(0, Math.floor(value ?? 0));
-    const days = Math.floor(totalSeconds / 86400);
-    const hours = Math.floor((totalSeconds % 86400) / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    if (days > 0) return `${days}d ${hours}h`;
-    if (hours > 0) return `${hours}h ${minutes}m`;
-    return `${minutes}m`;
-  }
 
   return (
     <div className="setup-layout">
@@ -635,33 +572,6 @@ export default function SetupView(): JSX.Element {
         </div>
       )}
     </div>
-  );
-}
-
-function PairingStep({
-  title,
-  description,
-  complete,
-  pendingLabel = 'Pending',
-}: {
-  title: string;
-  description: React.ReactNode;
-  complete: boolean;
-  pendingLabel?: string;
-}): JSX.Element {
-  return (
-    <li className={complete ? 'pairing-step-complete' : 'pairing-step-pending'}>
-      <span className="pairing-step-indicator" aria-hidden="true" />
-      <div className="pairing-step-content">
-        <div className="pairing-step-heading">
-          <strong>{title}</strong>
-          <span className={`pairing-step-status ${complete ? 'complete' : 'pending'}`}>
-            {complete ? 'Complete' : pendingLabel}
-          </span>
-        </div>
-        <span className="pairing-step-description">{description}</span>
-      </div>
-    </li>
   );
 }
 

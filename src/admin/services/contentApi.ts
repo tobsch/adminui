@@ -1,4 +1,5 @@
 import { API_BASE } from '../config/apiConfig';
+import { requestJson, requestOk } from './http';
 
 export type ContentUpdatePayload = {
   radio?: {
@@ -21,27 +22,21 @@ export type InputsUpdatePayload = {
 };
 
 export async function updateContentConfig(payload: ContentUpdatePayload): Promise<void> {
-  const res = await fetch(`${API_BASE}/config/content`, {
+  await requestOk(`${API_BASE}/config/content`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+    errorMessage: 'Failed to update content settings',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to update content settings');
-  }
 }
 
 export async function updateInputsConfig(payload: InputsUpdatePayload): Promise<void> {
-  const res = await fetch(`${API_BASE}/config/inputs`, {
+  await requestOk(`${API_BASE}/config/inputs`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+    errorMessage: 'Failed to update input settings',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to update input settings');
-  }
 }
 
 export type LibraryStatusResponse = {
@@ -64,46 +59,35 @@ export type LibraryStorageStatusResponse = {
 };
 
 export async function fetchLibraryStatus(): Promise<LibraryStatusResponse> {
-  const res = await fetch(`${API_BASE}/content/library/status`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to fetch library status');
-  }
-  return (await res.json()) as LibraryStatusResponse;
+  return requestJson(`${API_BASE}/content/library/status`, {
+    errorMessage: 'Failed to fetch library status',
+  });
 }
 
 export async function fetchLibraryCovers(limit = 8): Promise<{ covers?: LibraryCoverSample[] }> {
-  const res = await fetch(`${API_BASE}/content/library/covers?limit=${encodeURIComponent(String(limit))}`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to fetch library covers');
-  }
-  return (await res.json()) as { covers?: LibraryCoverSample[] };
+  return requestJson(`${API_BASE}/content/library/covers?limit=${encodeURIComponent(String(limit))}`, {
+    errorMessage: 'Failed to fetch library covers',
+  });
 }
 
 export async function fetchLibraryStorageStatus(storageId: string): Promise<LibraryStorageStatusResponse> {
-  const res = await fetch(`${API_BASE}/content/library/storages/${encodeURIComponent(storageId)}/status`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to fetch library share status');
-  }
-  return (await res.json()) as LibraryStorageStatusResponse;
+  return requestJson(`${API_BASE}/content/library/storages/${encodeURIComponent(storageId)}/status`, {
+    errorMessage: 'Failed to fetch library share status',
+  });
 }
 
 export async function fetchLibraryStorageCovers(
   storageId: string,
   limit = 8,
 ): Promise<{ covers?: LibraryCoverSample[] }> {
-  const res = await fetch(
+  return requestJson(
     `${API_BASE}/content/library/storages/${encodeURIComponent(storageId)}/covers?limit=${encodeURIComponent(
       String(limit),
     )}`,
+    {
+      errorMessage: 'Failed to fetch library share covers',
+    },
   );
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to fetch library share covers');
-  }
-  return (await res.json()) as { covers?: LibraryCoverSample[] };
 }
 
 export async function uploadLibraryAudio(
@@ -111,42 +95,32 @@ export async function uploadLibraryAudio(
   base64Data: string,
   relativePath?: string,
 ): Promise<void> {
-  const res = await fetch(`${API_BASE}/content/library/upload`, {
+  await requestOk(`${API_BASE}/content/library/upload`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ filename, relativePath, data: base64Data }),
+    errorMessage: 'Failed to upload audio',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to upload audio');
-  }
 }
 
 export async function triggerLibraryRescan(): Promise<void> {
-  const res = await fetch(`${API_BASE}/content/library/rescan`, { method: 'POST' });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to trigger library rescan');
-  }
+  await requestOk(`${API_BASE}/content/library/rescan`, {
+    method: 'POST',
+    errorMessage: 'Failed to trigger library rescan',
+  });
 }
 
 export async function fetchSpotifyAuthLink(): Promise<{ link?: string }> {
-  const res = await fetch(`${API_BASE}/spotify/accounts/link`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to build Spotify auth link');
-  }
-  return (await res.json()) as { link?: string };
+  return requestJson(`${API_BASE}/spotify/accounts/link`, {
+    errorMessage: 'Failed to build Spotify auth link',
+  });
 }
 
 export async function deleteSpotifyAccount(accountId: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/spotify/accounts/${encodeURIComponent(accountId)}`, {
+  await requestOk(`${API_BASE}/spotify/accounts/${encodeURIComponent(accountId)}`, {
     method: 'DELETE',
+    errorMessage: 'Failed to remove Spotify account',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to remove Spotify account');
-  }
 }
 
 export type SpotifyBridgeConfig = {
@@ -181,24 +155,19 @@ export type CreateSpotifyBridgePayload = {
 };
 
 export async function createSpotifyBridge(payload: CreateSpotifyBridgePayload): Promise<{ bridge: SpotifyBridgeConfig }> {
-  const res = await fetch(`${API_BASE}/spotify/bridges`, {
+  return requestJson(`${API_BASE}/spotify/bridges`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+    errorMessage: 'Failed to add bridge',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to add bridge');
-  }
-  return (await res.json()) as { bridge: SpotifyBridgeConfig };
 }
 
 export async function deleteSpotifyBridge(id: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/spotify/bridges/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to remove bridge');
-  }
+  await requestOk(`${API_BASE}/spotify/bridges/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    errorMessage: 'Failed to remove bridge',
+  });
 }
 
 export type CustomRadioEntry = {
@@ -213,12 +182,9 @@ type CustomRadioListResponse = {
 };
 
 export async function fetchCustomRadioStations(): Promise<CustomRadioListResponse> {
-  const res = await fetch(`${API_BASE}/content/radio/custom`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to load custom stations');
-  }
-  return (await res.json()) as CustomRadioListResponse;
+  return requestJson(`${API_BASE}/content/radio/custom`, {
+    errorMessage: 'Failed to load custom stations',
+  });
 }
 
 export async function createCustomRadioStation(payload: {
@@ -226,27 +192,20 @@ export async function createCustomRadioStation(payload: {
   stream: string;
   coverurl?: string;
 }): Promise<CustomRadioEntry> {
-  const res = await fetch(`${API_BASE}/content/radio/custom`, {
+  const data = await requestJson<{ station: CustomRadioEntry }>(`${API_BASE}/content/radio/custom`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+    errorMessage: 'Failed to add custom station',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to add custom station');
-  }
-  const data = (await res.json()) as { station: CustomRadioEntry };
   return data.station;
 }
 
 export async function deleteCustomRadioStation(id: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/content/radio/custom/${encodeURIComponent(id)}`, {
+  await requestOk(`${API_BASE}/content/radio/custom/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+    errorMessage: 'Failed to remove custom station',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to remove custom station');
-  }
 }
 
 export type TuneInValidationResponse = {
@@ -257,16 +216,12 @@ export type TuneInValidationResponse = {
 };
 
 export async function validateTuneInUsername(username: string): Promise<TuneInValidationResponse> {
-  const res = await fetch(`${API_BASE}/content/radio/tunein/validate`, {
+  return requestJson(`${API_BASE}/content/radio/tunein/validate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username }),
+    errorMessage: 'Failed to validate TuneIn username',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to validate TuneIn username');
-  }
-  return (await res.json()) as TuneInValidationResponse;
 }
 
 export type LibraryStorage = {
@@ -285,12 +240,9 @@ type LibraryStorageListResponse = {
 };
 
 export async function fetchLibraryStorages(): Promise<LibraryStorageListResponse> {
-  const res = await fetch(`${API_BASE}/content/library/storages`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to load library shares');
-  }
-  return (await res.json()) as LibraryStorageListResponse;
+  return requestJson(`${API_BASE}/content/library/storages`, {
+    errorMessage: 'Failed to load library shares',
+  });
 }
 
 export type CreateLibraryStoragePayload = {
@@ -311,24 +263,17 @@ type CreateLibraryStorageResponse = {
 export async function createLibraryStorage(
   payload: CreateLibraryStoragePayload,
 ): Promise<CreateLibraryStorageResponse> {
-  const res = await fetch(`${API_BASE}/content/library/storages`, {
+  return requestJson(`${API_BASE}/content/library/storages`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+    errorMessage: 'Failed to add library share',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to add library share');
-  }
-  return (await res.json()) as CreateLibraryStorageResponse;
 }
 
 export async function deleteLibraryStorage(storageId: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/content/library/storages/${encodeURIComponent(storageId)}`, {
+  await requestOk(`${API_BASE}/content/library/storages/${encodeURIComponent(storageId)}`, {
     method: 'DELETE',
+    errorMessage: 'Failed to remove library share',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to remove library share');
-  }
 }

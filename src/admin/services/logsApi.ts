@@ -1,21 +1,14 @@
 import { API_BASE } from '../config/apiConfig';
+import type { LogsResponse } from '../types/api';
+import { requestJson, requestOk } from './http';
 
-export interface LogsResponse {
-  log?: string;
-  limit?: number;
-  missing?: boolean;
-  updatedAt?: string;
-  size?: number;
-  truncated?: boolean;
-  consoleLevel?: string;
-}
+export type { LogsResponse };
 
 export async function fetchLogs(): Promise<LogsResponse> {
-  const res = await fetch(`${API_BASE}/logs`);
-  if (!res.ok) {
-    throw new Error('Failed to fetch logs');
-  }
-  return res.json() as Promise<LogsResponse>;
+  return requestJson(`${API_BASE}/logs`, {
+    includeBodyInError: false,
+    errorMessage: 'Failed to fetch logs',
+  });
 }
 
 export function openLogsStream(): EventSource | null {
@@ -24,15 +17,12 @@ export function openLogsStream(): EventSource | null {
 }
 
 export async function updateLogLevel(level: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/logs/level`, {
+  await requestOk(`${API_BASE}/logs/level`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ level }),
+    errorMessage: 'Failed to update log level',
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to update log level');
-  }
 }

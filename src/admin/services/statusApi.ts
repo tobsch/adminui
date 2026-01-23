@@ -1,21 +1,13 @@
 import { API_BASE } from '../config/apiConfig';
+import type { StatusResponse } from '../types/api';
+import { requestJson } from './http';
 
-export interface StatusResponse {
-  version?: string;
-  uptime?: number;
-  name?: string;
-  serial?: string;
-  firmwareVersion?: string;
-  apiVersion?: string;
-  zones?: number;
-  activeAdapters?: number;
-  paired?: boolean;
-}
+export type { StatusResponse };
 
 export async function fetchStatus(signal?: AbortSignal): Promise<StatusResponse> {
-  const res = await fetch(`${API_BASE}/info`, { signal });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch status (${res.status})`);
-  }
-  return (await res.json()) as StatusResponse;
+  return requestJson(`${API_BASE}/info`, {
+    signal,
+    includeBodyInError: false,
+    errorMessage: (res) => `Failed to fetch status (${res.status})`,
+  });
 }

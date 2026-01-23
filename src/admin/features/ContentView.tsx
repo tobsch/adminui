@@ -32,36 +32,15 @@ import type {
 import { fetchAlertFiles, revertAlertFile as revertAlertFileApi, uploadAlertFile } from '../services/alertsApi';
 import type { AlertFile } from '../services/alertsApi';
 import { purgeFavorites, purgeRecents } from '../services/zonesApi';
-import { API_BASE } from '../config/apiConfig';
 import { useGlobalAlert } from '../components/GlobalAlert';
 import { discoverSendspinSources, type SendspinClient } from '../services/transportsApi';
+import type { RootConfig } from '../types/config';
+import ContentHero from './content/ContentHero';
+import ContentFilterBar from './content/ContentFilterBar';
+import type { ContentFilterKey } from './content/types';
 
 type ContentConfigResponse = {
-  config?: {
-    content?: {
-      radio?: {
-        tuneInUsername?: string | null;
-      };
-      spotify?: {
-        clientId?: string | null;
-        accounts?: SpotifyAccountConfig[];
-      };
-      library?: {
-        enabled?: boolean;
-        autoScan?: boolean;
-      };
-    };
-    inputs?: {
-      lineIn?: {
-        inputs?: LineInInputConfig[] | null;
-      };
-    };
-    system?: {
-      audioserver?: {
-        ip?: string | null;
-      };
-    };
-  };
+  config?: RootConfig;
 };
 
 type SpotifyAccountConfig = {
@@ -73,8 +52,6 @@ type SpotifyAccountConfig = {
   product?: string;
 };
 
-type SpotifyBridgeConfig = {
-};
 type ScanStatus = 0 | 1 | 2;
 
 type StorageLibraryStats = {
@@ -387,7 +364,6 @@ type AlertPlaybackRowProps = {
   onRevert: (alertId: string) => Promise<void>;
 };
 
-type ContentFilterKey = 'radio' | 'library' | 'spotify' | 'linein' | 'custom' | 'system' | 'alerts';
 
 function formatScanStatus(status: ScanStatus | null): { label: string; tone: 'idle' | 'active' | 'error' } {
   if (status === 1) return { label: 'Scanning', tone: 'active' };
@@ -824,40 +800,131 @@ function sortStorages(entries: LibraryStorage[]): LibraryStorage[] {
   });
 }
 
+type FeedbackMessage = { type: 'success' | 'error'; message: string };
+
+type RadioState = {
+  username: string;
+  initialUsername: string;
+  saving: boolean;
+  feedback: FeedbackMessage | null;
+  presetCount: number | null;
+  validationMessage: string | null;
+  validationStatus: 'idle' | 'checking' | 'valid' | 'invalid' | 'error';
+};
+
+type RadioAction = {
+  type: 'update';
+  payload: Partial<RadioState> | ((prev: RadioState) => Partial<RadioState>);
+};
+
+const initialRadioState: RadioState = {
+  username: '',
+  initialUsername: '',
+  saving: false,
+  feedback: null,
+  presetCount: null,
+  validationMessage: null,
+  validationStatus: 'idle',
+};
+
+function radioReducer(state: RadioState, action: RadioAction): RadioState {
+  if (action.type === 'update') {
+    const patch = typeof action.payload === 'function' ? action.payload(state) : action.payload;
+    return { ...state, ...patch };
+  }
+  return state;
+}
+
+type SpotifyState = {
+  clientId: string;
+  initialClientId: string;
+  saving: boolean;
+  feedback: FeedbackMessage | null;
+  accounts: SpotifyAccountConfig[];
+  deletingAccountId: string | null;
+  addingAccount: boolean;
+  refreshPending: boolean;
+  bridges: SpotifyBridgeConfig[];
+  bridgeModalOpen: boolean;
+  bridgeEditingId: string | null;
+  bridgeEditingLabel: string | null;
+  bridgeForm: BridgeFormState;
+  bridgeSubmitting: boolean;
+  bridgeFeedback: FeedbackMessage | null;
+  bridgeDeletingId: string | null;
+};
+
+type SpotifyAction = {
+  type: 'update';
+  payload: Partial<SpotifyState> | ((prev: SpotifyState) => Partial<SpotifyState>);
+};
+
+const initialSpotifyState: SpotifyState = {
+  clientId: '',
+  initialClientId: '',
+  saving: false,
+  feedback: null,
+  accounts: [],
+  deletingAccountId: null,
+  addingAccount: false,
+  refreshPending: false,
+  bridges: [],
+  bridgeModalOpen: false,
+  bridgeEditingId: null,
+  bridgeEditingLabel: null,
+  bridgeForm: createEmptyBridgeForm(),
+  bridgeSubmitting: false,
+  bridgeFeedback: null,
+  bridgeDeletingId: null,
+};
+
+function spotifyReducer(state: SpotifyState, action: SpotifyAction): SpotifyState {
+  if (action.type === 'update') {
+    const patch = typeof action.payload === 'function' ? action.payload(state) : action.payload;
+    return { ...state, ...patch };
+  }
+  return state;
+}
+
 export default function ContentView(): JSX.Element {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
-  const [radioUsername, setRadioUsername] = React.useState('');
-  const [initialRadioUsername, setInitialRadioUsername] = React.useState('');
-  const [radioSaving, setRadioSaving] = React.useState(false);
-  const [radioFeedback, setRadioFeedback] = React.useState<{ type: 'success' | 'error'; message: string } | null>(
-    null,
-  );
-  const [radioPresetCount, setRadioPresetCount] = React.useState<number | null>(null);
-  const [radioValidationMessage, setRadioValidationMessage] = React.useState<string | null>(null);
-  const [radioValidationStatus, setRadioValidationStatus] = React.useState<'idle' | 'checking' | 'valid' | 'invalid' | 'error'>(
-    'idle',
-  );
-
-  const [spotifyClientId, setSpotifyClientId] = React.useState('');
-  const [initialSpotifyClientId, setInitialSpotifyClientId] = React.useState('');
-  const [spotifySaving, setSpotifySaving] = React.useState(false);
-  const [spotifyFeedback, setSpotifyFeedback] = React.useState<{ type: 'success' | 'error'; message: string } | null>(
-    null,
-  );
-  const [spotifyAccounts, setSpotifyAccounts] = React.useState<SpotifyAccountConfig[]>([]);
-  const [deletingAccountId, setDeletingAccountId] = React.useState<string | null>(null);
-  const [addingSpotifyAccount, setAddingSpotifyAccount] = React.useState(false);
-  const [spotifyRefreshPending, setSpotifyRefreshPending] = React.useState(false);
-  const [spotifyBridges, setSpotifyBridges] = React.useState<SpotifyBridgeConfig[]>([]);
-  const [bridgeModalOpen, setBridgeModalOpen] = React.useState(false);
-  const [bridgeEditingId, setBridgeEditingId] = React.useState<string | null>(null);
-  const [bridgeEditingLabel, setBridgeEditingLabel] = React.useState<string | null>(null);
-  const [bridgeForm, setBridgeForm] = React.useState<BridgeFormState>(() => createEmptyBridgeForm());
-  const [bridgeSubmitting, setBridgeSubmitting] = React.useState(false);
-  const [bridgeFeedback, setBridgeFeedback] = React.useState<{ type: 'success' | 'error'; message: string } | null>(null);
-  const [bridgeDeletingId, setBridgeDeletingId] = React.useState<string | null>(null);
+  const [radioState, dispatchRadio] = React.useReducer(radioReducer, initialRadioState);
+  const [spotifyState, dispatchSpotify] = React.useReducer(spotifyReducer, initialSpotifyState);
+  const setRadioState = React.useCallback((payload: RadioAction['payload']) => {
+    dispatchRadio({ type: 'update', payload });
+  }, []);
+  const setSpotifyState = React.useCallback((payload: SpotifyAction['payload']) => {
+    dispatchSpotify({ type: 'update', payload });
+  }, []);
+  const {
+    username: radioUsername,
+    initialUsername: initialRadioUsername,
+    saving: radioSaving,
+    feedback: radioFeedback,
+    presetCount: radioPresetCount,
+    validationMessage: radioValidationMessage,
+    validationStatus: radioValidationStatus,
+  } = radioState;
+  const {
+    clientId: spotifyClientId,
+    initialClientId: initialSpotifyClientId,
+    saving: spotifySaving,
+    feedback: spotifyFeedback,
+    accounts: spotifyAccounts,
+    deletingAccountId,
+    addingAccount: addingSpotifyAccount,
+    refreshPending: spotifyRefreshPending,
+    bridges: spotifyBridges,
+    bridgeModalOpen,
+    bridgeEditingId,
+    bridgeEditingLabel,
+    bridgeForm,
+    bridgeSubmitting,
+    bridgeFeedback,
+    bridgeDeletingId,
+  } = spotifyState;
 
   const [libraryStatus, setLibraryStatus] = React.useState<ScanStatus | null>(null);
   const [libraryTrackCount, setLibraryTrackCount] = React.useState<number | null>(null);
@@ -1016,36 +1083,46 @@ export default function ContentView(): JSX.Element {
     async (value: string): Promise<{ ok: boolean; message?: string }> => {
       const trimmed = value.trim();
       if (!trimmed) {
-        setRadioPresetCount(null);
-        setRadioValidationMessage(null);
-        setRadioValidationStatus('idle');
+        setRadioState({
+          presetCount: null,
+          validationMessage: null,
+          validationStatus: 'idle',
+        });
         return { ok: true };
       }
-      setRadioValidationStatus('checking');
-      setRadioValidationMessage(null);
+      setRadioState({
+        validationStatus: 'checking',
+        validationMessage: null,
+      });
       try {
         const result = await validateTuneInUsername(trimmed);
         if (result.valid) {
           const count = Number.isFinite(result.presetCount) ? Number(result.presetCount) : null;
-          setRadioPresetCount(count);
-          setRadioValidationStatus('valid');
+          setRadioState({
+            presetCount: count,
+            validationStatus: 'valid',
+          });
           const message =
             count !== null
               ? `${count} preset${count === 1 ? '' : 's'} found.`
             : 'TuneIn username verified.';
-          setRadioValidationMessage(message);
+          setRadioState({ validationMessage: message });
           return { ok: true, message };
         }
-        setRadioPresetCount(null);
-        setRadioValidationStatus('invalid');
+        setRadioState({
+          presetCount: null,
+          validationStatus: 'invalid',
+        });
         const message = result.message ?? 'TuneIn username not found.';
-        setRadioValidationMessage(message);
+        setRadioState({ validationMessage: message });
         return { ok: false, message };
       } catch (err) {
-        setRadioPresetCount(null);
-        setRadioValidationStatus('error');
+        setRadioState({
+          presetCount: null,
+          validationStatus: 'error',
+        });
         const message = 'Unable to verify the TuneIn username right now.';
-        setRadioValidationMessage(message);
+        setRadioState({ validationMessage: message });
         return { ok: false, message };
       }
     },
@@ -1063,16 +1140,15 @@ export default function ContentView(): JSX.Element {
         const currentRadio = content.radio?.tuneInUsername ?? '';
         const currentSpotify = content.spotify?.clientId ?? '';
         const currentAudioServerIp = cfg.config?.system?.audioserver?.ip ?? '';
-        setRadioUsername(currentRadio);
-        setInitialRadioUsername(currentRadio);
-        setSpotifyClientId(currentSpotify);
-        setInitialSpotifyClientId(currentSpotify);
-        setSpotifyAccounts(Array.isArray(content.spotify?.accounts) ? content.spotify!.accounts! : []);
-        setSpotifyBridges(
-          Array.isArray(content.spotify?.bridges)
+        setRadioState({ username: currentRadio, initialUsername: currentRadio });
+        setSpotifyState({
+          clientId: currentSpotify,
+          initialClientId: currentSpotify,
+          accounts: Array.isArray(content.spotify?.accounts) ? content.spotify!.accounts! : [],
+          bridges: Array.isArray(content.spotify?.bridges)
             ? content.spotify!.bridges!.map((bridge) => normalizeBridge(bridge))
             : [],
-        );
+        });
         setAudioServerIp(typeof currentAudioServerIp === 'string' ? currentAudioServerIp : '');
         setLineInInputs(Array.isArray(lineIn) ? normalizeLineInInputs(lineIn) : []);
         if (currentRadio.trim()) {
@@ -1096,9 +1172,9 @@ export default function ContentView(): JSX.Element {
     try {
       const cfg = (await getConfig()) as ContentConfigResponse;
       const accounts = Array.isArray(cfg.config?.content?.spotify?.accounts)
-        ? cfg.config!.content!.spotify!.accounts!
+        ? (cfg.config?.content?.spotify?.accounts as SpotifyAccountConfig[])
         : [];
-      setSpotifyAccounts(accounts);
+      setSpotifyState({ accounts });
       return accounts.length;
     } catch {
       return null;
@@ -1107,7 +1183,7 @@ export default function ContentView(): JSX.Element {
 
   const scheduleSpotifyAccountRefresh = React.useCallback((): void => {
     spotifyAccountBaselineRef.current = spotifyAccounts.length;
-    setSpotifyRefreshPending(true);
+    setSpotifyState({ refreshPending: true });
   }, [spotifyAccounts.length]);
 
   React.useEffect(() => {
@@ -1119,11 +1195,11 @@ export default function ContentView(): JSX.Element {
       if (cancelled) return;
       attempts += 1;
       if (count !== null && count !== spotifyAccountBaselineRef.current) {
-        setSpotifyRefreshPending(false);
+        setSpotifyState({ refreshPending: false });
         return;
       }
       if (attempts >= 6) {
-        setSpotifyRefreshPending(false);
+        setSpotifyState({ refreshPending: false });
       }
     };
     void tick();
@@ -1388,10 +1464,12 @@ export default function ContentView(): JSX.Element {
   };
 
   const openBridgeModal = (): void => {
-    setBridgeModalOpen(true);
-    setBridgeFeedback(null);
-    setBridgeEditingId(null);
-    setBridgeEditingLabel(null);
+    setSpotifyState({
+      bridgeModalOpen: true,
+      bridgeFeedback: null,
+      bridgeEditingId: null,
+      bridgeEditingLabel: null,
+    });
   };
 
   const openLineInModal = (input?: LineInInputConfig): void => {
@@ -1470,30 +1548,32 @@ export default function ContentView(): JSX.Element {
   };
 
   const openBridgeEditModal = (bridge: SpotifyBridgeConfig): void => {
-    setBridgeEditingId(bridge.id);
-    setBridgeEditingLabel(bridge.label ?? bridge.id);
-    setBridgeForm({
-      provider: (bridge.provider?.toLowerCase() as BridgeFormState['provider']) || 'musicassistant',
-      host: bridge.host ?? '127.0.0.1',
-      port: bridge.port ?? 8095,
-      apiKey: bridge.apiKey ?? '',
-      userToken: bridge.userToken ?? '',
-      deezerArl: bridge.deezerArl ?? '',
-      tidalAccessToken: bridge.tidalAccessToken ?? '',
-      tidalCountryCode: bridge.tidalCountryCode ?? 'US',
+    setSpotifyState({
+      bridgeEditingId: bridge.id,
+      bridgeEditingLabel: bridge.label ?? bridge.id,
+      bridgeForm: {
+        provider: (bridge.provider?.toLowerCase() as BridgeFormState['provider']) || 'musicassistant',
+        host: bridge.host ?? '127.0.0.1',
+        port: bridge.port ?? 8095,
+        apiKey: bridge.apiKey ?? '',
+        userToken: bridge.userToken ?? '',
+        deezerArl: bridge.deezerArl ?? '',
+        tidalAccessToken: bridge.tidalAccessToken ?? '',
+        tidalCountryCode: bridge.tidalCountryCode ?? 'US',
+      },
+      bridgeFeedback: null,
+      bridgeModalOpen: true,
     });
-    setBridgeFeedback(null);
-    setBridgeModalOpen(true);
   };
 
   const closeBridgeModal = (resetFeedback = true): void => {
-    setBridgeModalOpen(false);
-    if (resetFeedback) {
-      setBridgeFeedback(null);
-    }
-    setBridgeForm(createEmptyBridgeForm());
-    setBridgeEditingId(null);
-    setBridgeEditingLabel(null);
+    setSpotifyState({
+      bridgeModalOpen: false,
+      bridgeFeedback: resetFeedback ? null : bridgeFeedback,
+      bridgeForm: createEmptyBridgeForm(),
+      bridgeEditingId: null,
+      bridgeEditingLabel: null,
+    });
   };
 
   const closeLineInModal = (): void => {
@@ -1520,89 +1600,99 @@ export default function ContentView(): JSX.Element {
 
   const handleSaveRadio = async (): Promise<void> => {
     if (radioSaving) return;
-    setRadioSaving(true);
-    setRadioFeedback(null);
+    setRadioState({ saving: true, feedback: null });
     try {
       const trimmed = radioUsername.trim();
       await updateContentConfig({
         radio: { tuneInUsername: trimmed || null },
       });
-      setRadioUsername(trimmed);
-      setInitialRadioUsername(trimmed);
-      setRadioFeedback({ type: 'success', message: 'Radio content saved' });
+      setRadioState({
+        username: trimmed,
+        initialUsername: trimmed,
+        feedback: { type: 'success', message: 'Radio content saved' },
+      });
       await validateTuneIn(trimmed);
     } catch (err) {
-      setRadioFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to save radio content',
+      setRadioState({
+        feedback: {
+          type: 'error',
+          message: err instanceof Error ? err.message : 'Failed to save radio content',
+        },
       });
     } finally {
-      setRadioSaving(false);
+      setRadioState({ saving: false });
     }
   };
 
   const handleSaveSpotify = async (): Promise<void> => {
     if (!spotifyDirty || spotifySaving) return;
-    setSpotifySaving(true);
-    setSpotifyFeedback(null);
+    setSpotifyState({ saving: true, feedback: null });
     try {
       await updateContentConfig({
         spotify: { clientId: spotifyClientId.trim() || null },
       });
-      setInitialSpotifyClientId(spotifyClientId);
-      setSpotifyFeedback({ type: 'success', message: 'Spotify content saved' });
+      setSpotifyState({
+        initialClientId: spotifyClientId,
+        feedback: { type: 'success', message: 'Spotify content saved' },
+      });
     } catch (err) {
-      setSpotifyFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to save Spotify content',
+      setSpotifyState({
+        feedback: {
+          type: 'error',
+          message: err instanceof Error ? err.message : 'Failed to save Spotify content',
+        },
       });
     } finally {
-      setSpotifySaving(false);
+      setSpotifyState({ saving: false });
     }
   };
 
   const handleDeleteSpotifyAccount = async (accountKey: string): Promise<void> => {
     if (!accountKey || deletingAccountId === accountKey) return;
-    setDeletingAccountId(accountKey);
-    setSpotifyFeedback(null);
+    setSpotifyState({ deletingAccountId: accountKey, feedback: null });
     try {
       await deleteSpotifyAccount(accountKey);
-      setSpotifyAccounts((prev) =>
-        prev.filter((account) => resolveAccountKey(account) !== accountKey),
-      );
-      setSpotifyFeedback({ type: 'success', message: 'Spotify account removed' });
+      setSpotifyState((prev) => ({
+        accounts: prev.accounts.filter((account) => resolveAccountKey(account) !== accountKey),
+        feedback: { type: 'success', message: 'Spotify account removed' },
+      }));
     } catch (err) {
-      setSpotifyFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to remove Spotify account',
+      setSpotifyState({
+        feedback: {
+          type: 'error',
+          message: err instanceof Error ? err.message : 'Failed to remove Spotify account',
+        },
       });
     } finally {
-      setDeletingAccountId(null);
+      setSpotifyState({ deletingAccountId: null });
     }
   };
 
   const handleAddSpotifyAccount = async (): Promise<void> => {
     if (addingSpotifyAccount) return;
-    setAddingSpotifyAccount(true);
-    setSpotifyFeedback(null);
+    setSpotifyState({ addingAccount: true, feedback: null });
     try {
       const { link } = await fetchSpotifyAuthLink();
       if (!link) {
         throw new Error('No auth link available');
       }
       window.open(link, '_blank', 'noopener,noreferrer');
-      setSpotifyFeedback({
-        type: 'success',
-        message: 'Follow the Spotify login flow to complete account linking.',
+      setSpotifyState({
+        feedback: {
+          type: 'success',
+          message: 'Follow the Spotify login flow to complete account linking.',
+        },
       });
       scheduleSpotifyAccountRefresh();
     } catch (err) {
-      setSpotifyFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to start Spotify login',
+      setSpotifyState({
+        feedback: {
+          type: 'error',
+          message: err instanceof Error ? err.message : 'Failed to start Spotify login',
+        },
       });
     } finally {
-      setAddingSpotifyAccount(false);
+      setSpotifyState({ addingAccount: false });
     }
   };
 
@@ -1697,7 +1787,7 @@ export default function ContentView(): JSX.Element {
     setCustomRadioForm((prev) => ({ ...prev, ...patch }));
   };
   const updateBridgeForm = (patch: Partial<BridgeFormState>): void => {
-    setBridgeForm((prev) => ({ ...prev, ...patch }));
+    setSpotifyState((prev) => ({ bridgeForm: { ...prev.bridgeForm, ...patch } }));
   };
 
   const fileToBase64 = async (file: File): Promise<string> => {
@@ -1826,8 +1916,7 @@ export default function ContentView(): JSX.Element {
 
   const handleBridgeAdd = async (): Promise<void> => {
     if (bridgeSubmitting || !bridgeFormValid) return;
-    setBridgeSubmitting(true);
-    setBridgeFeedback(null);
+    setSpotifyState({ bridgeSubmitting: true, bridgeFeedback: null });
     const provider = bridgeForm.provider.toLowerCase() as BridgeFormState['provider'];
     const payload: CreateSpotifyBridgePayload = {
       provider,
@@ -1860,38 +1949,48 @@ export default function ContentView(): JSX.Element {
     }
     try {
       const { bridge } = await createSpotifyBridge(payload);
-      setSpotifyBridges((prev) => {
-        const normalized = normalizeBridge(bridge);
-        const filtered = prev.filter((b) => (b.id || '').toLowerCase() !== normalized.id.toLowerCase());
-        return [...filtered, normalized];
-      });
-      setBridgeFeedback({ type: 'success', message: bridgeEditingId ? 'Bridge updated' : 'Bridge added' });
+      const normalized = normalizeBridge(bridge);
+      setSpotifyState((prev) => ({
+        bridges: [
+          ...prev.bridges.filter((b) => (b.id || '').toLowerCase() !== normalized.id.toLowerCase()),
+          normalized,
+        ],
+        bridgeFeedback: {
+          type: 'success',
+          message: bridgeEditingId ? 'Bridge updated' : 'Bridge added',
+        },
+      }));
       closeBridgeModal(false);
     } catch (err) {
-      setBridgeFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : bridgeEditingId ? 'Failed to update bridge' : 'Failed to add bridge',
+      setSpotifyState({
+        bridgeFeedback: {
+          type: 'error',
+          message: err instanceof Error ? err.message : bridgeEditingId ? 'Failed to update bridge' : 'Failed to add bridge',
+        },
       });
     } finally {
-      setBridgeSubmitting(false);
+      setSpotifyState({ bridgeSubmitting: false });
     }
   };
 
   const handleBridgeDelete = async (id: string): Promise<void> => {
     if (!id || bridgeDeletingId === id) return;
-    setBridgeDeletingId(id);
-    setBridgeFeedback(null);
+    setSpotifyState({ bridgeDeletingId: id, bridgeFeedback: null });
     try {
       await deleteSpotifyBridge(id);
-      setSpotifyBridges((prev) => prev.filter((bridge) => bridge.id !== id));
-      setBridgeFeedback({ type: 'success', message: 'Bridge removed' });
+      setSpotifyState((prev) => ({
+        bridges: prev.bridges.filter((bridge) => bridge.id !== id),
+        bridgeFeedback: { type: 'success', message: 'Bridge removed' },
+      }));
     } catch (err) {
-      setBridgeFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to remove bridge',
+      setSpotifyState({
+        bridgeFeedback: {
+          type: 'error',
+          message: err instanceof Error ? err.message : 'Failed to remove bridge',
+        },
       });
     } finally {
-      setBridgeDeletingId(null);
+      setSpotifyState({ bridgeDeletingId: null });
     }
   };
 
@@ -2323,90 +2422,8 @@ export default function ContentView(): JSX.Element {
   return (
     <div className="content-layout">
       <div className="content-shell">
-        <div className="content-hero">
-          <div className="content-hero__copy">
-            <p className="page-hero__eyebrow">AudioServer sources</p>
-            <h1 className="page-hero__title">Content</h1>
-            <p className="page-hero__subtitle">
-              A consolidated view of AudioServer content: built-in Loxone services, external bridges, and alerts for your installation.
-            </p>
-          </div>
-          <ul className="content-hero__stats">
-            {heroStats.map((stat) => (
-              <li key={stat.label}>
-                <span className="content-hero__stat-label">{stat.label}</span>
-                <span className="content-hero__stat-value">{renderHeroStatValue(stat.value, stat.loading)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="content-filter-bar">
-          <div className="content-filter-actions" role="tablist" aria-label="Content sections">
-            <button
-              type="button"
-              className={`content-filter-chip${contentFilter === 'radio' ? ' is-active' : ''}`}
-              onClick={() => setContentFilter('radio')}
-              role="tab"
-              aria-selected={contentFilter === 'radio'}
-            >
-              Radio
-            </button>
-            <button
-              type="button"
-              className={`content-filter-chip${contentFilter === 'library' ? ' is-active' : ''}`}
-              onClick={() => setContentFilter('library')}
-              role="tab"
-              aria-selected={contentFilter === 'library'}
-            >
-              Library
-            </button>
-            <button
-              type="button"
-              className={`content-filter-chip${contentFilter === 'linein' ? ' is-active' : ''}`}
-              onClick={() => setContentFilter('linein')}
-              role="tab"
-              aria-selected={contentFilter === 'linein'}
-            >
-              Line-in
-            </button>
-            <button
-              type="button"
-              className={`content-filter-chip${contentFilter === 'spotify' ? ' is-active' : ''}`}
-              onClick={() => setContentFilter('spotify')}
-              role="tab"
-              aria-selected={contentFilter === 'spotify'}
-            >
-              Spotify
-            </button>
-            <button
-              type="button"
-              className={`content-filter-chip${contentFilter === 'custom' ? ' is-active' : ''}`}
-              onClick={() => setContentFilter('custom')}
-              role="tab"
-              aria-selected={contentFilter === 'custom'}
-            >
-              Custom services
-            </button>
-            <button
-              type="button"
-              className={`content-filter-chip${contentFilter === 'system' ? ' is-active' : ''}`}
-              onClick={() => setContentFilter('system')}
-              role="tab"
-              aria-selected={contentFilter === 'system'}
-            >
-              System services
-            </button>
-            <button
-              type="button"
-              className={`content-filter-chip${contentFilter === 'alerts' ? ' is-active' : ''}`}
-              onClick={() => setContentFilter('alerts')}
-              role="tab"
-              aria-selected={contentFilter === 'alerts'}
-            >
-              Alerts
-            </button>
-          </div>
-        </div>
+        <ContentHero heroStats={heroStats} renderHeroStatValue={renderHeroStatValue} />
+        <ContentFilterBar contentFilter={contentFilter} onChange={setContentFilter} />
       {contentFilter === 'radio' && (
         <section className="content-section">
           <header className="content-section__header">
@@ -2439,11 +2456,13 @@ export default function ContentView(): JSX.Element {
                           autoComplete="off"
                           value={radioUsername}
                           onChange={(e) => {
-                            setRadioUsername(e.target.value);
-                            setRadioPresetCount(null);
-                            setRadioValidationMessage(null);
-                            setRadioValidationStatus('idle');
-                            setRadioFeedback(null);
+                            setRadioState({
+                              username: e.target.value,
+                              presetCount: null,
+                              validationMessage: null,
+                              validationStatus: 'idle',
+                              feedback: null,
+                            });
                           }}
                           onBlur={() => {
                             void validateTuneIn(radioUsername);
@@ -2650,7 +2669,7 @@ export default function ContentView(): JSX.Element {
                         type="text"
                         autoComplete="off"
                         value={spotifyClientId}
-                        onChange={(e) => setSpotifyClientId(e.target.value)}
+                        onChange={(e) => setSpotifyState({ clientId: e.target.value })}
                         placeholder="26faeb2006ba44ed89ac34f9344670e2"
                       />
                     </div>
