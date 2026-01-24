@@ -31,7 +31,6 @@ import type {
 } from '../services/contentApi';
 import { fetchAlertFiles, revertAlertFile as revertAlertFileApi, uploadAlertFile } from '../services/alertsApi';
 import type { AlertFile } from '../services/alertsApi';
-import { purgeFavorites, purgeRecents } from '../services/zonesApi';
 import { useGlobalAlert } from '../components/GlobalAlert';
 import { discoverSendspinSources, type SendspinClient } from '../services/transportsApi';
 import type { RootConfig } from '../types/config';
@@ -985,15 +984,11 @@ export default function ContentView(): JSX.Element {
   const [alertsSaving, setAlertsSaving] = React.useState(false);
   const [alertsMessage, setAlertsMessage] = React.useState<string | null>(null);
   const [activeAlertId, setActiveAlertId] = React.useState<string | null>(null);
-  const [favoritesPurging, setFavoritesPurging] = React.useState(false);
-  const [recentsPurging, setRecentsPurging] = React.useState(false);
-  const [favoritesPurgeFeedback, setFavoritesPurgeFeedback] = React.useState<{ type: 'success' | 'error'; message: string } | null>(null);
-  const [recentsPurgeFeedback, setRecentsPurgeFeedback] = React.useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [contentFilter, setContentFilter] = React.useState<ContentFilterKey>(() => {
     if (typeof window === 'undefined') return 'radio';
     const stored = window.localStorage.getItem('admin-content-filter') as ContentFilterKey | null;
     if (!stored) return 'radio';
-    const allowed: ContentFilterKey[] = ['radio', 'library', 'spotify', 'linein', 'custom', 'system', 'alerts'];
+    const allowed: ContentFilterKey[] = ['radio', 'library', 'spotify', 'linein', 'custom', 'alerts'];
     return allowed.includes(stored) ? stored : 'radio';
   });
   const spotifyAccountBaselineRef = React.useRef(0);
@@ -1248,8 +1243,6 @@ export default function ContentView(): JSX.Element {
       libraryUploadFeedback,
       storageFeedback,
       customRadioFeedback,
-      favoritesPurgeFeedback,
-      recentsPurgeFeedback,
       libraryMessage ? { type: 'success' as const, message: libraryMessage } : null,
       alertsMessage ? { type: 'success' as const, message: alertsMessage } : null,
       libraryError ? { type: 'error' as const, message: libraryError } : null,
@@ -1269,14 +1262,12 @@ export default function ContentView(): JSX.Element {
     bridgeFeedback,
     customRadioError,
     customRadioFeedback,
-    favoritesPurgeFeedback,
     libraryCoversError,
     libraryError,
     libraryMessage,
     libraryUploadFeedback,
     pushAlert,
     radioFeedback,
-    recentsPurgeFeedback,
     spotifyFeedback,
     storageError,
     storageFeedback,
@@ -1838,40 +1829,6 @@ export default function ContentView(): JSX.Element {
       setAlertsError(err instanceof Error ? err.message : 'Failed to revert alert');
     } finally {
       setAlertsSaving(false);
-    }
-  };
-
-  const handleFavoritesPurge = async (): Promise<void> => {
-    if (favoritesPurging) return;
-    setFavoritesPurging(true);
-    setFavoritesPurgeFeedback(null);
-    try {
-      await purgeFavorites();
-      setFavoritesPurgeFeedback({ type: 'success', message: 'Favorites purged for all zones' });
-    } catch (err) {
-      setFavoritesPurgeFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to purge favorites',
-      });
-    } finally {
-      setFavoritesPurging(false);
-    }
-  };
-
-  const handleRecentsPurge = async (): Promise<void> => {
-    if (recentsPurging) return;
-    setRecentsPurging(true);
-    setRecentsPurgeFeedback(null);
-    try {
-      await purgeRecents();
-      setRecentsPurgeFeedback({ type: 'success', message: 'Recently played entries purged' });
-    } catch (err) {
-      setRecentsPurgeFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to purge recently played history',
-      });
-    } finally {
-      setRecentsPurging(false);
     }
   };
 
@@ -3366,67 +3323,6 @@ export default function ContentView(): JSX.Element {
             </article>
           </div>
         </section>
-      )}
-
-      {contentFilter === 'system' && (
-      <section className="content-section">
-        <header className="content-section__header">
-          <div>
-            <p className="content-section__eyebrow">System services</p>
-            <h2>System services</h2>
-            <p>Voice announcements, per-zone storage, and maintenance tools.</p>
-          </div>
-        </header>
-        <div className="content-section__body">
-        <div className="content-grid">
-          <article className="content-card">
-          <header>
-            <div>
-              <h3>Text-to-speech</h3>
-              <p>Select the provider used for spoken alerts and announcements.</p>
-            </div>
-          </header>
-          <div className="content-form">
-            <label htmlFor="tts-provider">TTS provider</label>
-            <select id="tts-provider" className="content-input-select">
-              <option value="google">Google TTS</option>
-            </select>
-          </div>
-          <p className="content-body-copy content-body-copy--muted">
-            TTS is automatically available for all zones; no extra setup is required.
-          </p>
-          </article>
-
-          <article className="content-card">
-          <header>
-            <div>
-              <h3>Favorites & recently played</h3>
-              <p>
-                Zone favorites and history are stored locally per AudioServer zone to mirror Loxone’s behavior. Controls will
-                hook into those stores directly.
-              </p>
-            </div>
-          </header>
-          <p className="content-body-copy">
-            Use the purge actions below to clear favorites or recently played history for all zones.
-          </p>
-          <div className="content-purge-row">
-            <div className="content-purge-actions">
-              <button type="button" className="secondary" onClick={handleFavoritesPurge} disabled={favoritesPurging}>
-                {favoritesPurging ? 'Purging…' : 'Purge favorites'}
-              </button>
-              <button type="button" className="secondary" onClick={handleRecentsPurge} disabled={recentsPurging}>
-                {recentsPurging ? 'Purging…' : 'Purge recently played'}
-              </button>
-            </div>
-            <div className="content-purge-feedback">
-              {/* feedback routed to global alert */}
-            </div>
-          </div>
-          </article>
-        </div>
-        </div>
-      </section>
       )}
 
       {contentFilter === 'alerts' && (

@@ -57,6 +57,11 @@ interface ConfigResponse {
         accounts?: SpotifyAccountConfig[];
       };
     };
+    inputs?: {
+      airplay?: { enabled?: boolean };
+      spotify?: { enabled?: boolean };
+      bluetooth?: { enabled?: boolean };
+    };
     zones?: Zone[];
   };
 }
@@ -98,6 +103,11 @@ export default function ZonesView(): JSX.Element {
   );
   const [outputFilter, setOutputFilter] = React.useState<'all' | 'assigned' | 'unassigned'>('all');
   const [zoneQuery, setZoneQuery] = React.useState('');
+  const [globalInputs, setGlobalInputs] = React.useState({
+    airplayEnabled: true,
+    spotifyEnabled: true,
+    bluetoothEnabled: true,
+  });
   const modalOpen = Boolean(activeZoneModal);
 
   React.useEffect(() => {
@@ -114,8 +124,14 @@ export default function ZonesView(): JSX.Element {
           : [];
         const base = (data.config?.system?.audioserver?.macId ?? '').toUpperCase();
         const hasAccounts = spotifyAccounts.length > 0;
+        const inputs = data.config?.inputs ?? {};
         setHasSpotifyAccounts(hasAccounts);
         setBaseSerial(base);
+        setGlobalInputs({
+          airplayEnabled: inputs.airplay?.enabled !== false,
+          spotifyEnabled: inputs.spotify?.enabled !== false,
+          bluetoothEnabled: inputs.bluetooth?.enabled !== false,
+        });
         setTransportDefinitions(definitions);
         const sanitizedZones = rawZones.map((zone) => {
           const next: Zone = { ...zone };
@@ -663,7 +679,11 @@ export default function ZonesView(): JSX.Element {
                   )}
                   {group.zones.map((zone) => {
                     const zoneInputs = deriveZoneInputs(zone);
-                    const inputBadges = buildInputBadges(zoneInputs, hasSpotifyAccounts);
+                    const inputBadges = buildInputBadges(
+                      zoneInputs,
+                      hasSpotifyAccounts,
+                      globalInputs.airplayEnabled,
+                    );
                     const primaryTransport = getPrimaryTransport(zone);
                     const outputsLabel = primaryTransport ? describeTransport(primaryTransport) : 'No output';
                     const outputType = primaryTransport
@@ -756,6 +776,11 @@ export default function ZonesView(): JSX.Element {
                                     >
                                       Configure
                                     </button>
+                                  </div>
+                                )}
+                                {badge.type === 'airplay' && badge.disabled && (
+                                  <div className="zone-input-hint">
+                                    <span>Disabled globally in Setup.</span>
                                   </div>
                                 )}
                               </div>
@@ -2577,12 +2602,17 @@ function buildDefaultInputs(zone: Zone): ZoneInputConfig {
   };
 }
 
-function buildInputBadges(inputs: ZoneInputConfig, spotifyAllowed?: boolean): InputBadge[] {
+function buildInputBadges(
+  inputs: ZoneInputConfig,
+  spotifyAllowed?: boolean,
+  airplayAllowed?: boolean,
+): InputBadge[] {
   const badges: InputBadge[] = [
     {
       key: 'airplay',
       label: 'AirPlay',
-      enabled: inputs.airplay?.enabled ?? false,
+      enabled: airplayAllowed ? inputs.airplay?.enabled ?? false : false,
+      disabled: airplayAllowed === false,
       type: 'airplay',
     },
     {

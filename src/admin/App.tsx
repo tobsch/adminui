@@ -8,6 +8,10 @@ import ZonesView from './features/ZonesView';
 import AudioView from './features/AudioView';
 import LogsView from './features/LogsView';
 import { GlobalAlertProvider } from './components/GlobalAlert';
+import ApiBaseModal from './components/ApiBaseModal';
+import { addApiHost, buildApiBase, DEFAULT_API_BASE, formatApiBaseForInput, setApiBase } from './config/apiConfig';
+import { fetchStatus } from './services/statusApi';
+import type { StatusResponse } from './types/api';
 
 const TAB_ORDER = ['setup', 'content', 'zones', 'audio', 'logs'] as const;
 type TabKey = (typeof TAB_ORDER)[number];
@@ -25,12 +29,102 @@ export function App(): JSX.Element {
     return 'setup';
   });
   const [tabPulse, setTabPulse] = React.useState(false);
+  const [apiModalOpen, setApiModalOpen] = React.useState(false);
+  const [apiInput, setApiInput] = React.useState('');
+  const [apiError, setApiError] = React.useState<string | null>(null);
+  const [apiSaving, setApiSaving] = React.useState(false);
+  const [apiStatus, setApiStatus] = React.useState<StatusResponse | null>(null);
+
+  const checkApiStatus = React.useCallback(async (): Promise<StatusResponse | null> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 2500);
+    try {
+      const status = await fetchStatus(controller.signal);
+      setApiStatus(status);
+      return status;
+    } catch {
+      setApiStatus(null);
+      return null;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const stored = window.localStorage.getItem('lox.admin.apiBase') ?? '';
+    const formatted = formatApiBaseForInput(stored);
+    setApiInput(formatted);
+    if (!stored) {
+      checkApiStatus()
+        .then((status) => {
+          if (status) {
+            window.localStorage.setItem('lox.admin.apiBase', DEFAULT_API_BASE);
+            setApiModalOpen(status.paired === false);
+            setApiError(null);
+          } else {
+            setApiModalOpen(true);
+            setApiError(null);
+          }
+        })
+        .catch(() => {
+          setApiModalOpen(true);
+          setApiError(null);
+        });
+      return;
+    }
+    checkApiStatus()
+      .then((status) => {
+        if (!status) {
+          setApiModalOpen(true);
+          setApiError(null);
+          return;
+        }
+        setApiModalOpen(status.paired === false);
+      })
+      .catch(() => {
+        setApiModalOpen(true);
+        setApiError(null);
+      });
+  }, [checkApiStatus]);
 
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(TAB_STORAGE_KEY, tab);
     }
   }, [tab]);
+
+  React.useEffect(() => {
+    if (!apiModalOpen) return;
+    if (apiStatus?.paired !== false) return;
+    let cancelled = false;
+    const poll = async () => {
+      if (cancelled) return;
+      await checkApiStatus();
+    };
+    const interval = window.setInterval(poll, 5000);
+    poll();
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [apiModalOpen, apiStatus?.paired, checkApiStatus]);
+
+  React.useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.body.classList.toggle('wizard-open', apiModalOpen);
+  }, [apiModalOpen]);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handler = () => {
+      setApiStatus(null);
+      setApiError(null);
+      setApiModalOpen(true);
+    };
+    window.addEventListener('lox:open-api-wizard', handler);
+    return () => window.removeEventListener('lox:open-api-wizard', handler);
+  }, []);
 
   const handleTabChange = React.useCallback(
     (next: TabKey) => {
@@ -64,6 +158,42 @@ export function App(): JSX.Element {
           </div>
         </div>
       </main>
+      <div className="app-version">Admin UI v{__APP_VERSION__}</div>
+      <ApiBaseModal
+        open={apiModalOpen}
+        value={apiInput}
+        error={apiError}
+        saving={apiSaving}
+        status={apiStatus}
+        onChange={setApiInput}
+        onSubmit={async () => {
+          setApiError(null);
+          const next = buildApiBase(apiInput);
+          if (!next) {
+            setApiError('Please enter a valid IP or hostname.');
+            return;
+          }
+          setApiSaving(true);
+          setApiBase(next);
+          const status = await checkApiStatus();
+          if (!status) {
+            setApiError('Unable to reach AudioServer at that address.');
+          } else if (status.paired === false) {
+            setApiModalOpen(true);
+            setApiError(null);
+          } else {
+            const host = formatApiBaseForInput(next);
+            if (host) {
+              addApiHost(host);
+            }
+            setApiModalOpen(false);
+            setApiError(null);
+            window.location.reload();
+          }
+          setApiSaving(false);
+        }}
+        onContinue={() => setApiModalOpen(false)}
+      />
     </GlobalAlertProvider>
   );
 }

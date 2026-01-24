@@ -49,3 +49,29 @@ export async function updateAudioServerIp(ip: string): Promise<void> {
     errorMessage: 'Failed to update ip',
   });
 }
+
+export async function updateGroupsConfig(mixedGroupEnabled: boolean): Promise<void> {
+  await requestOk(`${API_BASE}/config/groups`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mixedGroupEnabled }),
+    errorMessage: 'Failed to update groups config',
+  });
+}
+
+type AdminUiUpdateResponse = {
+  ok: boolean;
+  release: string;
+  distUrl: string;
+  targetDir: string;
+  updatedAt?: string;
+};
+
+export async function updateAdminUi(release?: string): Promise<AdminUiUpdateResponse> {
+  return requestJson(`${API_BASE}/adminui/update`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: release ? JSON.stringify({ release }) : undefined,
+    errorMessage: 'Failed to update Admin UI',
+  });
+}

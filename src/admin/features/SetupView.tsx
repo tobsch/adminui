@@ -1,8 +1,19 @@
 import React from 'react';
 import './SetupView.css';
 import { fetchStatus, StatusResponse } from '../services/statusApi';
-import { clearServerConfig, getConfig, importServerConfig, reinitializeServer, updateAudioServerIp, updateAudioServerMacId } from '../services/setupApi';
+import {
+  clearServerConfig,
+  getConfig,
+  importServerConfig,
+  reinitializeServer,
+  updateAudioServerIp,
+  updateAudioServerMacId,
+  updateGroupsConfig,
+} from '../services/setupApi';
+import { updateInputsConfig } from '../services/contentApi';
 import { usePolling } from '../hooks/usePolling';
+import { useGlobalAlert } from '../components/GlobalAlert';
+import { purgeFavorites, purgeRecents } from '../services/zonesApi';
 import type { RootConfig } from '../types/config';
 import { formatDuration, formatTimestamp } from '../utils/format';
 
@@ -10,13 +21,33 @@ type SetupConfig = {
   config: RootConfig;
 };
 
+type SetupTabKey = 'config' | 'system' | 'updates';
+
+const COMPONENT_PACKAGES = [
+  { name: '@lox-audioserver/node-airplay-sender', current: '0.4.5' },
+  { name: '@lox-audioserver/node-libraop', current: '0.3.0' },
+  { name: '@lox-audioserver/node-librespot', current: '0.3.2' },
+  { name: '@lox-audioserver/node-sendspin', current: '0.2.0' },
+  { name: '@lox-audioserver/node-slimproto', current: '0.1.0' },
+  { name: '@lox-audioserver/node-snapcast', current: '0.1.0' },
+  { name: '@lox-audioserver/node-sonos', current: '0.1.2' },
+] as const;
+
+const SETUP_TABS: Array<{ key: SetupTabKey; label: string }> = [
+  { key: 'config', label: 'Config' },
+  { key: 'system', label: 'System services' },
+  { key: 'updates', label: 'Updates' },
+];
+
 export default function SetupView(): JSX.Element {
   const [data, setData] = React.useState<SetupConfig | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [status, setStatus] = React.useState<StatusResponse | null>(null);
   const [statusLoading, setStatusLoading] = React.useState(true);
+  const wizardOpenedRef = React.useRef(false);
   const [restarting, setRestarting] = React.useState(false);
+  const [inputsSaving, setInputsSaving] = React.useState(false);
   const [ipInput, setIpInput] = React.useState('');
   const [ipDirty, setIpDirty] = React.useState(false);
   const [ipSaving, setIpSaving] = React.useState(false);
@@ -25,12 +56,162 @@ export default function SetupView(): JSX.Element {
   const [macDirty, setMacDirty] = React.useState(false);
   const [macSaving, setMacSaving] = React.useState(false);
   const [macModalOpen, setMacModalOpen] = React.useState(false);
+  const [mixedGroupEnabled, setMixedGroupEnabled] = React.useState(true);
+  const [groupsSaving, setGroupsSaving] = React.useState(false);
+  const [latestCoreRelease, setLatestCoreRelease] = React.useState<string | null>(null);
+  const [latestUiRelease, setLatestUiRelease] = React.useState<string | null>(null);
+  const [componentLatest, setComponentLatest] = React.useState<Record<string, string>>({});
+  const [componentDescriptions, setComponentDescriptions] = React.useState<Record<string, string>>({});
+  const [setupTab, setSetupTab] = React.useState<SetupTabKey>('config');
+  const [favoritesPurging, setFavoritesPurging] = React.useState(false);
+  const [recentsPurging, setRecentsPurging] = React.useState(false);
+  const [favoritesPurgeFeedback, setFavoritesPurgeFeedback] = React.useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [recentsPurgeFeedback, setRecentsPurgeFeedback] = React.useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const { push: pushAlert } = useGlobalAlert();
 
   React.useEffect(() => {
     getConfig()
       .then((cfg) => setData(cfg as SetupConfig))
       .catch((err) => setError(String(err)))
       .finally(() => setLoading(false));
+  }, []);
+
+  function normalizeTag(tag: string | null | undefined): string {
+    return (tag ?? '').trim().replace(/^v/i, '');
+  }
+
+  async function fetchLatestTag(repo: string): Promise<string | null> {
+    const fetchJson = async (url: string): Promise<unknown> => {
+      const res = await fetch(url, {
+        headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        throw new Error(`GitHub request failed (${res.status})`);
+      }
+      return res.json();
+    };
+    const tryLatestRelease = async (): Promise<string | null> => {
+      try {
+        const payload = (await fetchJson(
+          `https://api.github.com/repos/${repo}/releases/latest`,
+        )) as { tag_name?: string };
+        return payload.tag_name ?? null;
+      } catch (err) {
+        return null;
+      }
+    };
+    const tryRecentRelease = async (): Promise<string | null> => {
+      try {
+        const list = (await fetchJson(
+          `https://api.github.com/repos/${repo}/releases?per_page=1`,
+        )) as Array<{ tag_name?: string }>;
+        return list[0]?.tag_name ?? null;
+      } catch (err) {
+        return null;
+      }
+    };
+    const tryLatestTag = async (): Promise<string | null> => {
+      try {
+        const tags = (await fetchJson(
+          `https://api.github.com/repos/${repo}/tags?per_page=1`,
+        )) as Array<{ name?: string }>;
+        return tags[0]?.name ?? null;
+      } catch (err) {
+        return null;
+      }
+    };
+    return (await tryLatestRelease()) ?? (await tryRecentRelease()) ?? (await tryLatestTag());
+  }
+
+  React.useEffect(() => {
+    let active = true;
+    fetchLatestTag('rudyberends/lox-audioserver')
+      .then((tag) => {
+        if (!active) return;
+        const normalized = normalizeTag(tag);
+        if (normalized) {
+          setLatestCoreRelease(normalized);
+        }
+      })
+      .catch(() => {
+        // ignore
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function normalizeVersion(input: string): { parts: number[] } | null {
+    const trimmed = input.trim().replace(/^v/i, '');
+    if (!trimmed) return null;
+    const parts = trimmed.split('.').map((part) => Number.parseInt(part.replace(/\D+.*$/, ''), 10));
+    if (parts.some((part) => Number.isNaN(part))) return null;
+    while (parts.length < 3) parts.push(0);
+    return { parts };
+  }
+
+  function compareSemver(current: string, latest: string): -1 | 0 | 1 {
+    const currentNorm = normalizeVersion(current);
+    const latestNorm = normalizeVersion(latest);
+    if (!currentNorm || !latestNorm) return 0;
+    const length = Math.max(currentNorm.parts.length, latestNorm.parts.length);
+    for (let i = 0; i < length; i += 1) {
+      const a = currentNorm.parts[i] ?? 0;
+      const b = latestNorm.parts[i] ?? 0;
+      if (a < b) return -1;
+      if (a > b) return 1;
+    }
+    return 0;
+  }
+
+  React.useEffect(() => {
+    let active = true;
+    fetchLatestTag('lox-audioserver/adminui')
+      .then((tag) => {
+        if (!active) return;
+        const normalized = normalizeTag(tag);
+        if (normalized) {
+          setLatestUiRelease(normalized);
+        }
+      })
+      .catch(() => {
+        // ignore
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    const fetchLatest = async (pkg: string): Promise<void> => {
+      try {
+        const res = await fetch(`https://registry.npmjs.org/${encodeURIComponent(pkg)}`);
+        if (!res.ok) return;
+        const data = (await res.json()) as { 'dist-tags'?: { latest?: string }; description?: string };
+        const latest = data['dist-tags']?.latest;
+        if (!active) return;
+        if (latest) {
+          setComponentLatest((prev) => ({ ...prev, [pkg]: latest }));
+        }
+        if (data.description) {
+          setComponentDescriptions((prev) => ({ ...prev, [pkg]: data.description ?? '' }));
+        }
+      } catch {
+        // ignore
+      }
+    };
+    COMPONENT_PACKAGES.forEach((pkg) => void fetchLatest(pkg.name));
+    return () => {
+      active = false;
+    };
   }, []);
 
   const pollStatus = React.useCallback(async (signal?: AbortSignal): Promise<void> => {
@@ -90,6 +271,7 @@ export default function SetupView(): JSX.Element {
 
   const configuredMacId = data?.config?.system?.audioserver?.macId ?? '';
   const configuredIp = data?.config?.system?.audioserver?.ip ?? '';
+  const mixedGroupConfigured = data?.config?.groups?.mixedGroupEnabled;
 
   React.useEffect(() => {
     if (!macDirty) {
@@ -102,6 +284,68 @@ export default function SetupView(): JSX.Element {
       setIpInput(configuredIp);
     }
   }, [configuredIp, ipDirty]);
+
+  React.useEffect(() => {
+    if (typeof mixedGroupConfigured === 'boolean') {
+      setMixedGroupEnabled(mixedGroupConfigured);
+    }
+  }, [mixedGroupConfigured]);
+
+  const handleFavoritesPurge = async (): Promise<void> => {
+    if (favoritesPurging) return;
+    setFavoritesPurging(true);
+    setFavoritesPurgeFeedback(null);
+    try {
+      await purgeFavorites();
+      setFavoritesPurgeFeedback({ type: 'success', message: 'Favorites purged for all zones' });
+    } catch (err) {
+      setFavoritesPurgeFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Failed to purge favorites',
+      });
+    } finally {
+      setFavoritesPurging(false);
+    }
+  };
+
+  const handleRecentsPurge = async (): Promise<void> => {
+    if (recentsPurging) return;
+    setRecentsPurging(true);
+    setRecentsPurgeFeedback(null);
+    try {
+      await purgeRecents();
+      setRecentsPurgeFeedback({ type: 'success', message: 'Recently played entries purged' });
+    } catch (err) {
+      setRecentsPurgeFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Failed to purge recently played history',
+      });
+    } finally {
+      setRecentsPurging(false);
+    }
+  };
+
+  const isPaired = Boolean(status?.paired);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (statusLoading) return;
+    if (!isPaired && !wizardOpenedRef.current) {
+      wizardOpenedRef.current = true;
+      window.dispatchEvent(new Event('lox:open-api-wizard'));
+    }
+  }, [isPaired, statusLoading]);
+
+  React.useEffect(() => {
+    const feeds = [favoritesPurgeFeedback, recentsPurgeFeedback].filter(Boolean) as Array<{
+      type: 'success' | 'error';
+      message: string;
+    }>;
+    const latest = feeds[feeds.length - 1];
+    if (latest) {
+      pushAlert(latest);
+    }
+  }, [favoritesPurgeFeedback, recentsPurgeFeedback, pushAlert]);
 
   if (loading) {
     return (
@@ -128,7 +372,6 @@ export default function SetupView(): JSX.Element {
   const audioserver = system.audioserver ?? {};
   const miniserverIp = miniserver.ip ?? '—';
   const miniserverSerial = miniserver.serial ?? '—';
-  const audioServerSerial = audioserver.macId ?? status?.serial ?? '—';
   const audioServerIp = audioserver.ip ?? '—';
   const lastUpdatedRaw = cfg.updatedAt ?? status?.timestamp ?? null;
   const lastUpdated = formatTimestamp(lastUpdatedRaw);
@@ -137,7 +380,6 @@ export default function SetupView(): JSX.Element {
     cfg.rawAudioConfig?.crc32 ??
     null;
 
-  const isPaired = Boolean(status?.paired);
   const zonesCount = typeof status?.zones === 'number'
     ? status.zones
     : Array.isArray(cfg.zones)
@@ -145,6 +387,9 @@ export default function SetupView(): JSX.Element {
       : 0;
   const contentConfig = cfg.content ?? {};
   const inputsConfig = cfg.inputs ?? {};
+  const airplayEnabled = Boolean(inputsConfig.airplay?.enabled ?? false);
+  const spotifyEnabled = Boolean(inputsConfig.spotify?.enabled ?? false);
+  const bluetoothEnabled = Boolean(inputsConfig.bluetooth?.enabled ?? false);
   const lineInCount = Array.isArray(inputsConfig.lineIn?.inputs) ? inputsConfig.lineIn.inputs.length : 0;
   const spotifyAccountsCount = Array.isArray(contentConfig.spotify?.accounts) ? contentConfig.spotify.accounts.length : 0;
   const spotifyBridgesCount = Array.isArray(contentConfig.spotify?.bridges) ? contentConfig.spotify.bridges.length : 0;
@@ -159,6 +404,129 @@ export default function SetupView(): JSX.Element {
   const ipTrimmed = ipInput.trim();
   const ipChanged = ipTrimmed !== configuredIp.trim();
   const ipValid = ipTrimmed.length > 0;
+  const coreOutdated =
+    latestCoreRelease && versionLabel !== '—' && compareSemver(versionLabel, latestCoreRelease) === -1;
+  const uiOutdated =
+    latestUiRelease && compareSemver(__APP_VERSION__, latestUiRelease) === -1;
+  const componentOutdated = COMPONENT_PACKAGES.some((pkg) => {
+    const latest = componentLatest[pkg.name];
+    return latest ? compareSemver(pkg.current, latest) === -1 : false;
+  });
+  const hasUpdates = Boolean(coreOutdated || uiOutdated || componentOutdated);
+
+  const updatesCard = (
+    <article className="setup-card">
+      <header>
+        <div>
+          <h3>Updates</h3>
+          <p>Installed vs latest versions for core services.</p>
+        </div>
+      </header>
+      <div className="setup-update-table" role="table" aria-label="Update status">
+        <div className="setup-update-row setup-update-row--header" role="row">
+          <span role="columnheader">Component</span>
+          <span role="columnheader">Current</span>
+          <span role="columnheader">Latest</span>
+          <span role="columnheader">Update</span>
+        </div>
+        <div className="setup-update-row" role="row">
+          <span role="cell">Server core</span>
+          <span role="cell">{versionLabel !== '—' ? `v${versionLabel}` : '—'}</span>
+          <span role="cell">
+            {latestCoreRelease ? (
+              <a
+                className="setup-update-link"
+                href={`https://github.com/rudyberends/lox-audioserver/releases/tag/v${latestCoreRelease}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                v{latestCoreRelease}
+              </a>
+            ) : (
+              '—'
+            )}
+          </span>
+          <span role="cell">—</span>
+        </div>
+        <div className="setup-update-row" role="row">
+          <span role="cell">Admin UI</span>
+          <span role="cell">v{__APP_VERSION__}</span>
+          <span role="cell">
+            {latestUiRelease ? (
+              <a
+                className="setup-update-link"
+                href={`https://github.com/lox-audioserver/adminui/releases/tag/v${latestUiRelease}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                v{latestUiRelease}
+              </a>
+            ) : (
+              '—'
+            )}
+          </span>
+          <span role="cell">
+            {uiOutdated ? (
+              <button
+                type="button"
+                className="setup-update-button setup-update-button--disabled"
+                disabled
+                title="Pull the latest Docker image to upgrade."
+              >
+                Update
+              </button>
+            ) : (
+              '—'
+            )}
+          </span>
+        </div>
+        {COMPONENT_PACKAGES.map((pkg) => {
+          const latest = componentLatest[pkg.name] ?? null;
+          const isOutdated = latest ? compareSemver(pkg.current, latest) === -1 : false;
+          return (
+            <div className="setup-update-row" role="row" key={pkg.name}>
+              <span role="cell" className="setup-update-cell">
+                <span className="setup-update-name">{pkg.name}</span>
+                {componentDescriptions[pkg.name] ? (
+                  <span className="setup-update-desc">{componentDescriptions[pkg.name]}</span>
+                ) : null}
+              </span>
+              <span role="cell">v{pkg.current}</span>
+              <span role="cell">
+                {latest ? (
+                  <a
+                    className={`setup-update-link${isOutdated ? ' is-outdated' : ''}`}
+                    href={`https://www.npmjs.com/package/${encodeURIComponent(pkg.name)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    v{latest}
+                    {isOutdated ? <span className="setup-update-flag">Outdated</span> : null}
+                  </a>
+                ) : (
+                  '—'
+                )}
+              </span>
+              <span role="cell">
+                {isOutdated ? (
+                  <button
+                    type="button"
+                    className="setup-update-button setup-update-button--disabled"
+                    disabled
+                    title="Pull the latest Docker image to upgrade."
+                  >
+                    Update
+                  </button>
+                ) : (
+                  '—'
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </article>
+  );
 
   return (
     <div className="setup-layout">
@@ -169,9 +537,19 @@ export default function SetupView(): JSX.Element {
                 <h1 className="page-hero__title">Setup</h1>
                 <p className="page-hero__subtitle">
                   {isPaired
-                    ? 'Paired and ready — review the checklist to confirm zones and content are mapped.'
+                    ? 'Paired and ready — manage zones, inputs, and content from the tabs above.'
                     : 'Follow these steps to get paired and start using the AudioServer.'}
                 </p>
+                <div className="setup-meta-row">
+                  <div className="setup-meta-item">
+                    <span className="setup-meta-label">Last config update</span>
+                    <span className="setup-meta-value">{lastUpdated ?? 'Not available'}</span>
+                  </div>
+                  <div className="setup-meta-item">
+                    <span className="setup-meta-label">Config CRC</span>
+                    <span className="setup-meta-value">{configCrc ?? 'Not available'}</span>
+                  </div>
+                </div>
               </div>
           <div className="setup-metrics setup-metrics--hero">
             <div className="setup-metric">
@@ -217,175 +595,295 @@ export default function SetupView(): JSX.Element {
           </div>
         </header>
 
-        <div className="setup-grid">
-          <div className="setup-column">
-            <article className="setup-card">
-              <header>
-                <div>
-                  <h3>Last config update</h3>
-                  <p>Most recent config payload pushed by the Miniserver.</p>
-                </div>
-                <div className="setup-pill">
-                  <span className="pill-label">Pairing state</span>
-                  {statusLoading ? (
-                    <span className="pill pill-warn">Loading…</span>
-                  ) : (
-                    <span className={`pill ${isPaired ? 'pill-success' : 'pill-warn'}`}>
-                      {isPaired ? 'Paired' : 'Awaiting pairing'}
-                    </span>
-                  )}
-                </div>
-              </header>
-              <div className="setup-detail">
-                <span className="setup-detail__label">Updated</span>
-                <span className="setup-detail__value">{lastUpdated ?? 'Not available'}</span>
-              </div>
-              <div className="setup-detail">
-                <span className="setup-detail__label">Config CRC</span>
-                <span className="setup-detail__value">{configCrc ?? 'Not available'}</span>
-              </div>
-              {/* Additional status is already summarized in the hero */}
-            </article>
+        <div className="setup-filter-bar">
+          <div className="setup-filter-actions" role="tablist" aria-label="Setup sections">
+            {SETUP_TABS.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                className={`setup-filter-chip${setupTab === tab.key ? ' is-active' : ''}`}
+                onClick={() => setSetupTab(tab.key)}
+                role="tab"
+                aria-selected={setupTab === tab.key}
+              >
+                {tab.label}
+                {tab.key === 'updates' && hasUpdates ? (
+                  <span className="setup-filter-badge" aria-hidden="true" />
+                ) : null}
+              </button>
+            ))}
+          </div>
+        </div>
 
-            <article className="setup-card">
-              <header>
-                <h3>AudioServer config</h3>
-              </header>
-              <div className="setup-actions">
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={async () => {
-                    try {
-                      const fresh = (await getConfig()) as SetupConfig;
-                      const payload = fresh.config ?? {};
-                      const json = JSON.stringify(payload, null, 2);
-                      const blob = new Blob([json], { type: 'application/json' });
-                      const url = URL.createObjectURL(blob);
-                      const link = document.createElement('a');
-                      link.href = url;
-                      link.download = 'lox-audioserver-config.json';
-                      document.body.appendChild(link);
-                      link.click();
-                      document.body.removeChild(link);
-                      URL.revokeObjectURL(url);
-                    } catch (err) {
-                      setError(err instanceof Error ? err.message : String(err));
-                    }
-                  }}
-                >
-                  Export
-                </button>
-                <button
-                  type="button"
-                  className="danger"
-                  onClick={async () => {
-                    const ok = window.confirm?.(
-                      'This will reset the configuration to defaults. Continue?',
-                    );
-                    if (ok === false) return;
-                    try {
-                      await clearServerConfig();
-                      const fresh = (await getConfig()) as SetupConfig;
-                      setData(fresh);
-                    } catch (err) {
-                      setError(String(err));
-                    }
-                  }}
-                >
-                  Clear
-                </button>
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={async () => {
-                    try {
-                      const input = document.createElement('input');
-                      input.type = 'file';
-                      input.accept = 'application/json,.json';
-                      input.onchange = async () => {
-                        const file = input.files && input.files[0];
-                        if (!file) return;
+        {setupTab === 'config' ? (
+          <div className="setup-grid">
+            <div className="setup-column">
+              <article className="setup-card">
+                <header>
+                  <h3>AudioServer config</h3>
+                </header>
+                <div className="setup-config-grid">
+                  <div className="setup-subsection">
+                    <div className="setup-subsection__header">
+                      <h4>Global input config</h4>
+                      <p>Enable or disable built-in inputs for all zones.</p>
+                    </div>
+                    <div className="setup-toggle-list">
+                      <label className="setup-toggle">
+                        <span className="setup-toggle__label">AirPlay</span>
+                        <input
+                          type="checkbox"
+                          checked={airplayEnabled}
+                          disabled={inputsSaving}
+                          onChange={async () => {
+                            setInputsSaving(true);
+                            try {
+                              await updateInputsConfig({ airplay: { enabled: !airplayEnabled } });
+                              const fresh = (await getConfig()) as SetupConfig;
+                              setData(fresh);
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : String(err));
+                            } finally {
+                              setInputsSaving(false);
+                            }
+                          }}
+                        />
+                        <span className="setup-toggle__control" aria-hidden="true" />
+                      </label>
+                      <label className="setup-toggle">
+                        <span className="setup-toggle__label">Spotify Connect</span>
+                        <input
+                          type="checkbox"
+                          checked={spotifyEnabled}
+                          disabled={inputsSaving}
+                          onChange={async () => {
+                            setInputsSaving(true);
+                            try {
+                              await updateInputsConfig({ spotify: { enabled: !spotifyEnabled } });
+                              const fresh = (await getConfig()) as SetupConfig;
+                              setData(fresh);
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : String(err));
+                            } finally {
+                              setInputsSaving(false);
+                            }
+                          }}
+                        />
+                        <span className="setup-toggle__control" aria-hidden="true" />
+                      </label>
+                      <label className="setup-toggle setup-toggle--disabled">
+                        <span className="setup-toggle__label">Bluetooth</span>
+                        <input type="checkbox" checked={false} disabled />
+                        <span className="setup-toggle__control" aria-hidden="true" />
+                      </label>
+                    </div>
+                  </div>
+                  <div className="setup-subsection">
+                    <div className="setup-subsection__header">
+                      <h4>Groups</h4>
+                      <p>
+                        By default, lox-audioserver drops members that do not match the group master output protocol.
+                        This guarantees protocol-level sync.
+                        <br />
+                        <br />
+                        Mixed groups allow members with different protocols, but synced playback is not possible: each
+                        zone plays the stream independently.
+                        <br />
+                        <br />
+                        Even with Mixed Groups enabled, groups still prefer protocol-based sync where possible. A full
+                        Sendspin group will still play in sync.
+                      </p>
+                    </div>
+                  <label className="setup-toggle">
+                    <span className="setup-toggle__label">Allow Mixed Groups</span>
+                    <input
+                      type="checkbox"
+                      checked={mixedGroupEnabled}
+                      disabled={groupsSaving}
+                      onChange={async (event) => {
+                        const next = event.target.checked;
+                        setMixedGroupEnabled(next);
+                        setGroupsSaving(true);
                         try {
-                          const text = await file.text();
-                          const json = JSON.parse(text);
-                          await importServerConfig(json);
+                          await updateGroupsConfig(next);
                           const fresh = (await getConfig()) as SetupConfig;
                           setData(fresh);
                         } catch (err) {
                           setError(err instanceof Error ? err.message : String(err));
+                        } finally {
+                          setGroupsSaving(false);
                         }
-                      };
-                      input.click();
-                    } catch (err) {
-                      setError(err instanceof Error ? err.message : String(err));
-                    }
-                  }}
-                >
-                  Import
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={restarting}
-                  onClick={async () => {
-                    setRestarting(true);
-                    try {
-                      await reinitializeServer();
-                    } catch (err) {
-                      setError(err instanceof Error ? err.message : String(err));
-                    } finally {
-                      setRestarting(false);
-                    }
-                  }}
-                >
-                  {restarting ? 'Reinitializing…' : 'Reinitialize services'}
-                </button>
-              </div>
-            </article>
-
-          </div>
-
-          <article className="setup-card pairing">
-            {isPaired ? (
-              <div className="paired-tiles">
-                <div className="paired-tile">
-                  <h3>Paired and ready</h3>
-                  <p>Your AudioServer is paired. Use the tabs above to configure zones and content.</p>
+                      }}
+                    />
+                    <span className="setup-toggle__control" aria-hidden="true" />
+                  </label>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <>
+                <div className="setup-subsection setup-subsection--full">
+                  <div className="setup-subsection__header">
+                    <h4>Config tools</h4>
+                    <p>Export, import, or reset the AudioServer configuration.</p>
+                  </div>
+                  <div className="setup-actions">
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={async () => {
+                        try {
+                          const fresh = (await getConfig()) as SetupConfig;
+                          const payload = fresh.config ?? {};
+                          const json = JSON.stringify(payload, null, 2);
+                          const blob = new Blob([json], { type: 'application/json' });
+                          const url = URL.createObjectURL(blob);
+                          const link = document.createElement('a');
+                          link.href = url;
+                          link.download = 'lox-audioserver-config.json';
+                          document.body.appendChild(link);
+                          link.click();
+                          document.body.removeChild(link);
+                          URL.revokeObjectURL(url);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : String(err));
+                        }
+                      }}
+                    >
+                      Export
+                    </button>
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={async () => {
+                        const ok = window.confirm?.(
+                          'This will reset the configuration to defaults. Continue?',
+                        );
+                        if (ok === false) return;
+                        try {
+                          await clearServerConfig();
+                          const fresh = (await getConfig()) as SetupConfig;
+                          setData(fresh);
+                        } catch (err) {
+                          setError(String(err));
+                        }
+                      }}
+                    >
+                      Clear
+                    </button>
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={async () => {
+                        try {
+                          const input = document.createElement('input');
+                          input.type = 'file';
+                          input.accept = 'application/json,.json';
+                          input.onchange = async () => {
+                            const file = input.files && input.files[0];
+                            if (!file) return;
+                            try {
+                              const text = await file.text();
+                              const json = JSON.parse(text);
+                              await importServerConfig(json);
+                              const fresh = (await getConfig()) as SetupConfig;
+                              setData(fresh);
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : String(err));
+                            }
+                          };
+                          input.click();
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : String(err));
+                        }
+                      }}
+                    >
+                      Import
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={restarting}
+                      onClick={async () => {
+                        setRestarting(true);
+                        try {
+                          await reinitializeServer();
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : String(err));
+                        } finally {
+                          setRestarting(false);
+                        }
+                      }}
+                    >
+                      {restarting ? 'Reinitializing…' : 'Reinitialize services'}
+                    </button>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
+        ) : setupTab === 'system' ? (
+          <div className="setup-grid">
+            <div className="setup-column">
+              <article className="setup-card">
                 <header>
-                  <h3>Pairing setup</h3>
-                  <p>
-                    The Miniserver will initiate pairing automatically after rebooting with your updated project.
-                  </p>
+                  <div>
+                    <h3>System services</h3>
+                    <p>Voice announcements, per-zone storage, and maintenance tools.</p>
+                  </div>
                 </header>
-                <ol className="pairing-steps">
-                  <RequiredStep
-                    title="Add an Audio Server in Loxone Config"
-                    description={
-                      <>
-                        Use this AudioServer serial: {audioServerSerial}.
-                      </>
-                    }
-                  />
-                  <RequiredStep
-                    title="Configure audio zones"
-                    description="Drop the AudioServer outputs into your project. You start with two stereo outputs but can split them for more zones."
-                  />
-                  <RequiredStep
-                    title="Deploy changes"
-                    description="Save changes and let the Miniserver reboot. Pairing starts automatically once it boots with the updated project."
-                  />
-                </ol>
-                <footer className="setup-footer">
-                </footer>
-              </>
-            )}
-          </article>
-        </div>
+                <div className="setup-system-grid">
+                  <div className="setup-system-panel">
+                    <div className="setup-system-header">
+                      <h4>Text-to-speech</h4>
+                      <p>Select the provider used for spoken alerts and announcements.</p>
+                    </div>
+                    <div className="setup-form">
+                      <label htmlFor="setup-tts-provider">TTS provider</label>
+                      <select id="setup-tts-provider" className="setup-input-select">
+                        <option value="google">Google TTS</option>
+                      </select>
+                    </div>
+                    <p className="setup-system-copy">
+                      TTS is automatically available for all zones; no extra setup is required.
+                    </p>
+                  </div>
+                  <div className="setup-system-panel">
+                    <div className="setup-system-header">
+                      <h4>Favorites & recently played</h4>
+                      <p>
+                        Zone favorites and history are stored locally per AudioServer zone to mirror Loxone’s behavior.
+                        Controls will hook into those stores directly.
+                      </p>
+                    </div>
+                    <p className="setup-system-copy">
+                      Use the purge actions below to clear favorites or recently played history for all zones.
+                    </p>
+                    <div className="setup-system-actions">
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={handleFavoritesPurge}
+                        disabled={favoritesPurging}
+                      >
+                        {favoritesPurging ? 'Purging…' : 'Purge favorites'}
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={handleRecentsPurge}
+                        disabled={recentsPurging}
+                      >
+                        {recentsPurging ? 'Purging…' : 'Purge recently played'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
+        ) : (
+          <div className="setup-grid">
+            <div className="setup-column">{updatesCard}</div>
+          </div>
+        )}
       </section>
       {macModalOpen && (
         <div
@@ -572,26 +1070,5 @@ export default function SetupView(): JSX.Element {
         </div>
       )}
     </div>
-  );
-}
-
-function RequiredStep({
-  title,
-  description,
-}: {
-  title: string;
-  description: React.ReactNode;
-}): JSX.Element {
-  return (
-    <li className="pairing-step-required">
-      <span className="pairing-step-indicator" aria-hidden="true" />
-      <div className="pairing-step-content">
-        <div className="pairing-step-heading">
-          <strong>{title}</strong>
-          <span className="pairing-step-status required">Required</span>
-        </div>
-        <span className="pairing-step-description">{description}</span>
-      </div>
-    </li>
   );
 }

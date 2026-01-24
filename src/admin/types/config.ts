@@ -27,11 +27,17 @@ export type ContentConfig = {
 };
 
 export type InputsConfig = {
+  airplay?: { enabled?: boolean };
+  spotify?: { enabled?: boolean };
+  bluetooth?: { enabled?: boolean };
   lineIn?: { inputs?: unknown[] | null };
 };
 
 export type RootConfig = {
   system?: SystemConfig;
+  groups?: {
+    mixedGroupEnabled?: boolean;
+  };
   zones?: unknown[];
   content?: ContentConfig;
   inputs?: InputsConfig;

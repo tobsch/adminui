@@ -12,7 +12,6 @@ const FILTERS: FilterItem[] = [
   { key: 'linein', label: 'Line-in' },
   { key: 'spotify', label: 'Spotify' },
   { key: 'custom', label: 'Custom services' },
-  { key: 'system', label: 'System services' },
   { key: 'alerts', label: 'Alerts' },
 ];
 

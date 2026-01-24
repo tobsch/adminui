@@ -124,6 +124,18 @@ body::after {
   display: none;
 }
 
+.app-version {
+  position: fixed;
+  right: 1.2rem;
+  bottom: 0.9rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(29, 35, 42, 0.5);
+  z-index: 50;
+  pointer-events: none;
+}
+
 main#app {
   background: linear-gradient(180deg, rgba(244, 244, 244, 0.9) 0%, rgba(236, 236, 236, 0.75) 100%);
   position: relative;
@@ -364,6 +376,7 @@ header.hero::before {
   filter: grayscale(100%) saturate(0.08) contrast(1.08) brightness(0.66);
   opacity: 0.48;
   z-index: 0;
+  pointer-events: none;
 }
 
 header.hero::after {
@@ -375,6 +388,7 @@ header.hero::after {
     radial-gradient(circle at 85% 85%, rgba(29, 35, 42, 0.14), transparent 58%),
     linear-gradient(180deg, rgba(240, 240, 240, 0.16), rgba(224, 224, 224, 0.5));
   z-index: 1;
+  pointer-events: none;
 }
 
 .hero-content {
@@ -433,6 +447,23 @@ header.hero::after {
   text-transform: uppercase;
   line-height: 1;
   transform: translateY(1px);
+}
+
+.hero-version__badge {
+  text-decoration: none;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(240, 178, 74, 0.2);
+  color: #8a5b00;
+  border: 1px solid rgba(240, 178, 74, 0.45);
+}
+
+.hero-version__badge:hover {
+  background: rgba(240, 178, 74, 0.28);
 }
 
 .hero-meta {
