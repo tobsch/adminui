@@ -60,6 +60,13 @@ export function App(): JSX.Element {
         .then((status) => {
           if (status) {
             window.localStorage.setItem('lox.admin.apiBase', DEFAULT_API_BASE);
+            const localHost = window.location?.hostname ?? '';
+            if (localHost) {
+              addApiHost(localHost);
+            }
+            if (status.paired === false && localHost) {
+              setApiInput(localHost);
+            }
             setApiModalOpen(status.paired === false);
             setApiError(null);
           } else {
@@ -79,6 +86,15 @@ export function App(): JSX.Element {
           setApiModalOpen(true);
           setApiError(null);
           return;
+        }
+        if (stored === DEFAULT_API_BASE) {
+          const localHost = window.location?.hostname ?? '';
+          if (localHost) {
+            addApiHost(localHost);
+            if (status.paired === false) {
+              setApiInput(localHost);
+            }
+          }
         }
         setApiModalOpen(status.paired === false);
       })

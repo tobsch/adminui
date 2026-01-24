@@ -36,6 +36,9 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
 
   React.useEffect(() => {
     if (!menuOpen) return;
+    setHostHistory(getApiHostHistory());
+    const stored = window.localStorage.getItem('lox.admin.apiBase') ?? '';
+    setApiHost(formatApiBaseForInput(stored));
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setMenuOpen(false);
     };
@@ -52,7 +55,7 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
     };
   }, [menuOpen]);
 
-  const accountDetail = apiHost || 'Default';
+  const accountDetail = apiHost || hostHistory[0] || 'Default';
   const menuHosts = apiHost ? [apiHost, ...hostHistory.filter((host) => host !== apiHost)] : hostHistory;
 
   return (
