@@ -61,6 +61,7 @@ export interface SendspinClient {
   address?: string;
   port?: number;
   path?: string;
+  controls?: string[] | null;
   sourceState?: 'idle' | 'streaming' | 'error' | null;
   sourceSignal?: 'present' | 'absent' | 'unknown' | null;
 }

@@ -3180,6 +3180,7 @@ export default function ContentView(): JSX.Element {
                               }
                               const stateLabel = formatLineInState(client.sourceState);
                               const signalLabel = formatLineInState(client.sourceSignal);
+                              const hasControls = Boolean(client.controls && client.controls.length > 0);
                               const signalTone =
                                 client.sourceSignal === 'present'
                                   ? 'is-connected'
@@ -3188,10 +3189,15 @@ export default function ContentView(): JSX.Element {
                                     : '';
                               if (!stateLabel && !signalLabel) {
                                 return (
-                                  <span className="content-linein-status__pill is-connected">
-                                    <span className="content-linein-status__dot" aria-hidden="true" />
-                                    Connected
-                                  </span>
+                                  <>
+                                    <span className="content-linein-status__pill is-connected">
+                                      <span className="content-linein-status__dot" aria-hidden="true" />
+                                      Connected
+                                    </span>
+                                    {hasControls && (
+                                      <span className="content-linein-status__state-badge">Controllable</span>
+                                    )}
+                                  </>
                                 );
                               }
                               return (
@@ -3206,6 +3212,9 @@ export default function ContentView(): JSX.Element {
                                       <span className="content-linein-status__dot" aria-hidden="true" />
                                       {signalLabel}
                                     </span>
+                                  )}
+                                  {hasControls && (
+                                    <span className="content-linein-status__state-badge">Controllable</span>
                                   )}
                                 </>
                               );
