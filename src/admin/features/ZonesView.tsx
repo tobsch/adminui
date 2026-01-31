@@ -963,18 +963,6 @@ export default function ZonesView(): JSX.Element {
                             ×
                           </button>
                         </div>
-                        <div className="zone-detail-explainer zone-output-modal__summary">
-                          <p className="zone-detail-text muted">
-                            Outputs define where the audio signal is routed. Each protocol exposes a different feature set, so availability
-                            and capabilities can vary.
-                          </p>
-                          <ul className="zone-detail-list">
-                            <li>
-                              Sendspin/Snapcast are the preferred protocols for best compatibility. You can also run Sendspin and Snapcast
-                              over Google Cast, so it works with any player that supports Cast.
-                            </li>
-                          </ul>
-                        </div>
                         <div className="zone-output-modal__layout">
                           <aside className="zone-output-modal__summary-card">
                             <div className="zone-output-modal__summary-card__badge">Active</div>
@@ -1018,6 +1006,14 @@ export default function ZonesView(): JSX.Element {
                             saving={saving}
                             describe={describeTransport}
                           />
+                        </div>
+                        <div className="zone-output-modal__footer">
+                          <button type="button" className="secondary" onClick={closeZoneModal} disabled={saving}>
+                            Cancel
+                          </button>
+                          <button type="button" className="primary" onClick={closeZoneModal} disabled={saving}>
+                            Save output
+                          </button>
                         </div>
                       </section>
                     );
