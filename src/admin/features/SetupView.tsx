@@ -132,7 +132,7 @@ export default function SetupView(): JSX.Element {
 
   React.useEffect(() => {
     let active = true;
-    fetchLatestTag('rudyberends/lox-audioserver')
+    fetchLatestTag('lox-audioserver/lox-audioserver')
       .then((tag) => {
         if (!active) return;
         const normalized = normalizeTag(tag);
@@ -436,7 +436,7 @@ export default function SetupView(): JSX.Element {
             {latestCoreRelease ? (
               <a
                 className="setup-update-link"
-                href={`https://github.com/rudyberends/lox-audioserver/releases/tag/v${latestCoreRelease}`}
+                href={`https://github.com/lox-audioserver/lox-audioserver/releases/tag/v${latestCoreRelease}`}
                 target="_blank"
                 rel="noreferrer"
               >

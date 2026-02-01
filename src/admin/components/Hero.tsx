@@ -28,7 +28,7 @@ export default function Hero(): JSX.Element {
 
   React.useEffect(() => {
     let active = true;
-    fetch('https://api.github.com/repos/rudyberends/lox-audioserver/releases/latest')
+    fetch('https://api.github.com/repos/lox-audioserver/lox-audioserver/releases/latest')
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { tag_name?: string } | null) => {
         if (!active) return;
@@ -90,7 +90,7 @@ export default function Hero(): JSX.Element {
               {updateAvailable ? (
                 <a
                   className="hero-version__badge"
-                  href={`https://github.com/rudyberends/lox-audioserver/releases/tag/v${latestVersion}`}
+                  href={`https://github.com/lox-audioserver/lox-audioserver/releases/tag/v${latestVersion}`}
                   target="_blank"
                   rel="noreferrer"
                 >
