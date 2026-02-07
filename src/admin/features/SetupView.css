@@ -58,9 +58,9 @@
 
 .setup-metric__label {
   margin: 0;
-  font-size: var(--text-xs);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: var(--text-sm);
+  letter-spacing: 0.01em;
+  text-transform: none;
   color: rgba(15, 15, 15, 0.5);
 }
 
@@ -114,9 +114,9 @@
 }
 
 .setup-meta-label {
-  font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-size: var(--text-sm);
+  text-transform: none;
+  letter-spacing: 0.01em;
   color: rgba(15, 15, 15, 0.55);
 }
 
@@ -137,9 +137,9 @@
 }
 
 .pill-label {
-  font-size: var(--text-xs);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--text-sm);
+  letter-spacing: 0.01em;
+  text-transform: none;
   color: rgba(15, 15, 15, 0.55);
 }
 
