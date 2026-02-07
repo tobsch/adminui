@@ -16,10 +16,10 @@
 
 :root {
   color-scheme: light;
-  font-family: 'Averta', 'Lexend', 'Helvetica Neue', Arial, sans-serif;
+  font-family: 'Lexend', 'Helvetica Neue', Arial, sans-serif;
   font-weight: 400;
-  --font-sans: 'Averta', 'Lexend', 'Helvetica Neue', Arial, sans-serif;
-  --font-display: 'Averta', 'Lexend', 'Helvetica Neue', Arial, sans-serif;
+  --font-sans: 'Lexend', 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'AuroraWebshop', 'Lexend', 'Helvetica Neue', Arial, sans-serif;
   --surface-0: #ffffff;
   --surface-1: #f7f7f7;
   --surface-2: #f1f1f1;
@@ -69,7 +69,7 @@ body {
   color: var(--color-text);
   font-family: var(--font-sans);
   font-size: 16px;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.005em;
   position: relative;
 }
 
@@ -78,7 +78,7 @@ body h2,
 body h3,
 body h4 {
   font-family: var(--font-display);
-  letter-spacing: -0.018em;
+  letter-spacing: -0.02em;
 }
 
 body.modal-open {
@@ -88,7 +88,7 @@ body.modal-open {
 .page-hero__eyebrow {
   margin: 0 0 0.2rem;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   font-size: var(--text-xs);
   color: rgba(15, 15, 15, 0.55);
 }
