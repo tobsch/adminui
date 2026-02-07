@@ -371,6 +371,29 @@
   gap: 0.8rem;
 }
 
+.content-card--radio-paradise {
+  padding: 1.35rem 1.5rem;
+  min-height: 0;
+}
+
+.content-card--radio-paradise .content-card__header {
+  align-items: center;
+}
+
+.content-card--radio-paradise .content-card__header > div:first-child p {
+  margin-top: 0.3rem;
+}
+
+.content-card--radio-paradise .content-input-toggle {
+  gap: 0.35rem;
+}
+
+.content-card--radio-paradise .content-pane__section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
 .content-radio-body {
   display: grid;
   grid-template-rows: minmax(80px, auto) auto;

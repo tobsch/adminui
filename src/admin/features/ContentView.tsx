@@ -906,6 +906,7 @@ export default function ContentView(): JSX.Element {
     validationMessage: radioValidationMessage,
     validationStatus: radioValidationStatus,
   } = radioState;
+  const radioParadiseEnabled = true;
   const {
     clientId: spotifyClientId,
     initialClientId: initialSpotifyClientId,
@@ -2553,8 +2554,8 @@ export default function ContentView(): JSX.Element {
                       <div className="content-tunein-status content-custom-radio-status content-custom-radio-status--bottom">
                         <span className="content-tunein-count">
                           {customRadioLoading
-                          ? 'Loading…'
-                          : `${customRadios.length} stream${customRadios.length === 1 ? '' : 's'} configured`}
+                            ? 'Loading…'
+                            : `${customRadios.length} stream${customRadios.length === 1 ? '' : 's'} configured`}
                         </span>
                       </div>
                     </div>
@@ -2564,6 +2565,37 @@ export default function ContentView(): JSX.Element {
                       Add custom stream
                     </button>
                   </div>
+                </div>
+              </article>
+              <article className="content-card content-card--wide content-card--radio-paradise">
+                <header className="content-card__header">
+                  <div>
+                    <h3>Radio Paradise</h3>
+                    <p>Curated, high-quality radio streams.</p>
+                  </div>
+                  <div className="content-input-toggle">
+                    <label className="content-switch" htmlFor="radio-paradise-enabled">
+                      <input
+                        id="radio-paradise-enabled"
+                        type="checkbox"
+                        checked={radioParadiseEnabled}
+                        onChange={(event) => {
+                          if (!event.target.checked) {
+                            pushAlert({
+                              type: 'error',
+                              message: 'Radio Paradise cannot be disabled yet (server API not available).',
+                            });
+                          }
+                        }}
+                      />
+                      <span className="content-switch-slider" />
+                    </label>
+                  </div>
+                </header>
+                <div className="content-pane__section">
+                  <p className="content-body-copy content-body-copy--muted">
+                    Available in the Loxone app under radio sources.
+                  </p>
                 </div>
               </article>
             </div>
