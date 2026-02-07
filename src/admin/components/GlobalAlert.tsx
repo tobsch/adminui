@@ -49,9 +49,12 @@ export function GlobalAlertProvider({ children }: { children: React.ReactNode })
 
   return (
     <GlobalAlertContext.Provider value={{ push }}>
-      <div className="global-alert-layer">
+      <div className="global-alert-layer" aria-live="polite" aria-atomic="true">
         {alert && (
-          <div className={`global-alert global-alert--${alert.type} ${hiding ? 'is-hiding' : ''}`}>
+          <div
+            className={`global-alert global-alert--${alert.type} ${hiding ? 'is-hiding' : ''}`}
+            role={alert.type === 'error' ? 'alert' : 'status'}
+          >
             <span>{alert.message}</span>
           </div>
         )}

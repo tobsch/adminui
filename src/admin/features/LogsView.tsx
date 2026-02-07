@@ -271,7 +271,9 @@ export default function LogsView(): JSX.Element {
         <div className="logs-header">
           <div className="logs-toolbar">
             <div className="logs-filter">
-              <label htmlFor="logs-filter">Filter</label>
+              <label className="sr-only" htmlFor="logs-filter">
+                Filter
+              </label>
               <input
                 id="logs-filter"
                 type="text"
@@ -282,9 +284,11 @@ export default function LogsView(): JSX.Element {
               />
             </div>
             <div className="logs-header-level">
+              <label className="sr-only" htmlFor="log-level">
+                Console level
+              </label>
               <select
                 id="log-level"
-                aria-label="Console level"
                 value={state.consoleLevel}
                 onChange={handleLevelChange}
                 className="logs-filter-control"

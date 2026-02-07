@@ -214,11 +214,22 @@ button.danger {
   border: 1px solid rgba(29, 35, 42, 0.35);
   background: #ffffff;
   color: var(--color-text);
-  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
   cursor: pointer;
   font-family: var(--font-sans);
   font-size: 0.95rem;
   min-height: 44px;
+}
+
+button.primary:not(:disabled):active,
+button.secondary:not(:disabled):active,
+button.danger:not(:disabled):active {
+  transform: translateY(0);
 }
 
 button.primary {
@@ -347,6 +358,18 @@ textarea:disabled {
   cursor: not-allowed;
   background-color: #f5f5f5;
   color: rgba(20, 20, 20, 0.45);
+}
+
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
 }
 
 header.hero {

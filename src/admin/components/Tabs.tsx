@@ -79,8 +79,7 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
         <button
           type="button"
           className="tabs-account__trigger"
-          onPointerDown={(event) => {
-            event.preventDefault();
+          onClick={(event) => {
             event.stopPropagation();
             setMenuOpen((prev) => !prev);
           }}

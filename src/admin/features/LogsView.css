@@ -81,10 +81,6 @@
   flex: 1 1 220px;
 }
 
-.logs-filter label {
-  display: none;
-}
-
 .logs-filter label,
 .logs-header-level label {
   font-size: var(--text-xs);
@@ -107,8 +103,8 @@
 
 .logs-filter-control:focus {
   outline: none;
-  border-color: rgba(15, 23, 42, 0.35);
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+  border-color: rgba(29, 35, 42, 0.7);
+  box-shadow: 0 0 0 3px rgba(29, 35, 42, 0.18);
   background: #ffffff;
 }
 
