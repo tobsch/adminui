@@ -93,6 +93,8 @@ export default function ZonesView(): JSX.Element {
     groupLabel?: string;
     type: 'output' | 'spotify';
   } | null>(null);
+  const lastModalFocusRef = React.useRef<HTMLElement | null>(null);
+  const modalCloseRef = React.useRef<HTMLButtonElement | null>(null);
   const [transportDefinitions, setTransportDefinitions] = React.useState<TransportConfigDefinition[]>([]);
   const [hasSpotifyAccounts, setHasSpotifyAccounts] = React.useState(false);
   const [spotifyDiscovery, setSpotifyDiscovery] = React.useState<Record<number, SpotifyDiscoveryState>>({});
@@ -109,6 +111,9 @@ export default function ZonesView(): JSX.Element {
     bluetoothEnabled: true,
   });
   const modalOpen = Boolean(activeZoneModal);
+  const closeZoneModal = React.useCallback((): void => {
+    setActiveZoneModal(null);
+  }, []);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -331,6 +336,29 @@ export default function ZonesView(): JSX.Element {
     return () => {
       document.body.classList.remove(className);
     };
+  }, [modalOpen, closeZoneModal]);
+
+  React.useEffect(() => {
+    if (!modalOpen) return;
+    if (typeof window === 'undefined') return;
+
+    lastModalFocusRef.current = document.activeElement as HTMLElement | null;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      closeZoneModal();
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    // Defer focus so the button exists after portal render.
+    window.setTimeout(() => modalCloseRef.current?.focus(), 0);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      lastModalFocusRef.current?.focus?.();
+      lastModalFocusRef.current = null;
+    };
   }, [modalOpen]);
 
   const updateZoneMaintenance = React.useCallback((zoneId: number, patch: Partial<ZoneMaintenanceIndicator>) => {
@@ -459,10 +487,6 @@ export default function ZonesView(): JSX.Element {
       setActiveZoneModal(null);
     }
   }, [activeZoneModal, activeZoneInfo]);
-
-  function closeZoneModal(): void {
-    setActiveZoneModal(null);
-  }
 
   const handleTileInputToggle = React.useCallback(
     (zone: Zone, badge: InputBadge): void => {
@@ -932,8 +956,15 @@ export default function ZonesView(): JSX.Element {
         {activeZoneInfo?.zone &&
           activeZoneModal?.type === 'output' &&
           renderModal(
-            <div className="zones-modal-backdrop" onClick={closeZoneModal} role="dialog" aria-modal="true">
-              <div className="zones-modal zones-modal--output" onClick={(event) => event.stopPropagation()}>
+            <div className="zones-modal-backdrop" onClick={closeZoneModal} role="presentation">
+              <div
+                className="zones-modal zones-modal--output"
+                onClick={(event) => event.stopPropagation()}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="zone-output-modal-title"
+                aria-describedby="zone-output-modal-meta"
+              >
                 <div className="zones-modal__body">
                   {(() => {
                     const activeTransport = getPrimaryTransport(activeZoneInfo.zone);
@@ -947,22 +978,28 @@ export default function ZonesView(): JSX.Element {
                     const hasWebPlayer = zoneHasWebPlayer(activeZoneInfo.zone);
                     return (
                       <section className="zone-detail-block">
-                        <div className="zone-detail-row zone-output-modal__title-row">
-                          <div className="zone-output-modal__title-stack">
-                            <p className="zone-section-title">Output routing</p>
-                            <p className="zone-output-modal__meta">
-                              Zone {activeZoneInfo.zone.name} · #{activeZoneInfo.zone.id} · {activeZoneInfo.groupLabel ?? 'AudioServer'}
-                            </p>
+                        <header className="zone-output-modal__header">
+                          <div className="zone-detail-row zone-output-modal__title-row">
+                            <div className="zone-output-modal__title-stack">
+                              <p className="zone-section-title" id="zone-output-modal-title">
+                                Output routing
+                              </p>
+                              <p className="zone-output-modal__meta" id="zone-output-modal-meta">
+                                Zone {activeZoneInfo.zone.name} · #{activeZoneInfo.zone.id} ·{' '}
+                                {activeZoneInfo.groupLabel ?? 'AudioServer'}
+                              </p>
+                            </div>
+                            <button
+                              ref={modalCloseRef}
+                              type="button"
+                              className="zones-modal-close"
+                              onClick={closeZoneModal}
+                              aria-label="Close zone configuration"
+                            >
+                              ×
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            className="zones-modal-close"
-                            onClick={closeZoneModal}
-                            aria-label="Close zone configuration"
-                          >
-                            ×
-                          </button>
-                        </div>
+                        </header>
                         <div className="zone-output-modal__layout">
                           <aside className="zone-output-modal__summary-card">
                             <div className="zone-output-modal__summary-card__badge">Active</div>
@@ -998,6 +1035,7 @@ export default function ZonesView(): JSX.Element {
                                 </button>
                               )}
                             </div>
+                            <p className="zone-output-modal__summary-note">Changes apply instantly.</p>
                           </aside>
                           <ZoneOutputEditor
                             zone={activeZoneInfo.zone}
@@ -1008,11 +1046,8 @@ export default function ZonesView(): JSX.Element {
                           />
                         </div>
                         <div className="zone-output-modal__footer">
-                          <button type="button" className="secondary" onClick={closeZoneModal} disabled={saving}>
-                            Cancel
-                          </button>
                           <button type="button" className="primary" onClick={closeZoneModal} disabled={saving}>
-                            Save output
+                            Done
                           </button>
                         </div>
                       </section>
