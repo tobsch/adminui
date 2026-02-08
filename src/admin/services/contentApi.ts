@@ -133,6 +133,7 @@ export type SpotifyBridgeConfig = {
   apiKey?: string;
   developerToken?: string;
   userToken?: string;
+  ytmusicCookie?: string;
   deezerArl?: string;
   tidalAccessToken?: string;
   tidalCountryCode?: string;
@@ -148,6 +149,7 @@ export type CreateSpotifyBridgePayload = {
   apiKey?: string;
   developerToken?: string;
   userToken?: string;
+  ytmusicCookie?: string;
   deezerArl?: string;
   tidalAccessToken?: string;
   tidalCountryCode?: string;

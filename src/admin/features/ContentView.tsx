@@ -94,11 +94,12 @@ type CustomRadioFormState = {
 };
 
 type BridgeFormState = {
-  provider: 'musicassistant' | 'applemusic' | 'deezer' | 'tidal';
+  provider: 'musicassistant' | 'applemusic' | 'ytmusic' | 'deezer' | 'tidal';
   host: string;
   port: number;
   apiKey: string;
   userToken: string;
+  ytmusicCookie: string;
   deezerArl: string;
   tidalAccessToken: string;
   tidalCountryCode: string;
@@ -734,6 +735,7 @@ const createEmptyBridgeForm = (): BridgeFormState => ({
   port: 8095,
   apiKey: '',
   userToken: '',
+  ytmusicCookie: '',
   deezerArl: '',
   tidalAccessToken: '',
   tidalCountryCode: 'US',
@@ -785,6 +787,8 @@ function resolveBridgeLogoUrl(provider?: string | null): string | null {
       return '/providers/music-assistant.png';
     case 'applemusic':
       return '/providers/apple-music.svg';
+    case 'ytmusic':
+      return '/providers/youtube-music.svg';
     case 'deezer':
       return '/providers/deezer.svg';
     case 'tidal':
@@ -1029,6 +1033,9 @@ export default function ContentView(): JSX.Element {
     }
     if (bridgeForm.provider === 'applemusic') {
       return bridgeForm.userToken.trim().length > 0;
+    }
+    if (bridgeForm.provider === 'ytmusic') {
+      return bridgeForm.ytmusicCookie.trim().length > 0;
     }
     if (bridgeForm.provider === 'tidal') {
       return bridgeForm.tidalAccessToken.trim().length > 0;
@@ -1541,6 +1548,7 @@ export default function ContentView(): JSX.Element {
         port: bridge.port ?? 8095,
         apiKey: bridge.apiKey ?? '',
         userToken: bridge.userToken ?? '',
+        ytmusicCookie: bridge.ytmusicCookie ?? '',
         deezerArl: bridge.deezerArl ?? '',
         tidalAccessToken: bridge.tidalAccessToken ?? '',
         tidalCountryCode: bridge.tidalCountryCode ?? 'US',
@@ -1904,6 +1912,9 @@ export default function ContentView(): JSX.Element {
     }
     if (provider === 'applemusic') {
       if (bridgeForm.userToken.trim()) payload.userToken = bridgeForm.userToken.trim();
+    }
+    if (provider === 'ytmusic') {
+      if (bridgeForm.ytmusicCookie.trim()) payload.ytmusicCookie = bridgeForm.ytmusicCookie.trim();
     }
     if (provider === 'deezer') {
       if (bridgeForm.deezerArl.trim()) payload.deezerArl = bridgeForm.deezerArl.trim();
@@ -3119,7 +3130,7 @@ export default function ContentView(): JSX.Element {
 	                  <InlineState
 	                    kind="empty"
 	                    title="No custom services configured yet"
-	                    message="Add a bridge to expose Music Assistant or Apple Music."
+	                    message="Add a bridge to expose Music Assistant, Apple Music, YouTube Music, Deezer, or Tidal."
 	                    compact
 	                    action={{ label: 'Add bridge', onClick: openBridgeModal, variant: 'primary' }}
 	                  />
@@ -4039,6 +4050,7 @@ export default function ContentView(): JSX.Element {
                         >
                           <option value="musicassistant">Music Assistant</option>
                           <option value="applemusic">Apple Music</option>
+                          <option value="ytmusic">YouTube Music</option>
                           <option value="deezer">Deezer</option>
                           <option value="tidal">Tidal</option>
                         </select>
@@ -4054,6 +4066,7 @@ export default function ContentView(): JSX.Element {
                         <div>
                           {bridgeForm.provider === 'musicassistant' && <h5>Music Assistant</h5>}
                           {bridgeForm.provider === 'applemusic' && <h5>Apple Music</h5>}
+                          {bridgeForm.provider === 'ytmusic' && <h5>YouTube Music</h5>}
                           {bridgeForm.provider === 'deezer' && <h5>Deezer</h5>}
                           {bridgeForm.provider === 'tidal' && <h5>Tidal</h5>}
                           <p className="content-bridge-provider-subtitle">Bridge setup details</p>
@@ -4072,6 +4085,12 @@ export default function ContentView(): JSX.Element {
                         <p>
                           Use a Media User Token from music.apple.com to enable Apple Music browsing and playback. Tokens can be refreshed
                           anytime from your browser session.
+                        </p>
+                      )}
+                      {bridgeForm.provider === 'ytmusic' && (
+                        <p>
+                          YouTube Music uses browser cookies for authentication. Paste a full Cookie header from your signed-in
+                          music.youtube.com session to enable your library and liked songs.
                         </p>
                       )}
                       {bridgeForm.provider === 'deezer' && (
@@ -4146,6 +4165,25 @@ export default function ContentView(): JSX.Element {
                           onChange={(e) => updateBridgeForm({ userToken: e.target.value })}
                           placeholder="Media user token"
                           autoComplete="off"
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {bridgeForm.provider === 'ytmusic' && (
+                    <div className="content-bridge-form-grid">
+                      <div className="content-custom-radio-field">
+                        <label htmlFor="bridge-ytmusic-cookie">Cookie header</label>
+                        <p className="content-input-hint">
+                          From <code>music.youtube.com</code> DevTools: Network request, then Request Headers, then{' '}
+                          <code>cookie: ...</code> (paste the value only).
+                        </p>
+                        <textarea
+                          id="bridge-ytmusic-cookie"
+                          value={bridgeForm.ytmusicCookie}
+                          onChange={(e) => updateBridgeForm({ ytmusicCookie: e.target.value })}
+                          placeholder="SID=...; HSID=...; SAPISID=...; __Secure-3PAPISID=...; ..."
+                          autoComplete="off"
+                          rows={5}
                         />
                       </div>
                     </div>
