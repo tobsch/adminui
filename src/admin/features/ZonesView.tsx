@@ -1799,13 +1799,15 @@ function ZoneOutputEditor({
       description: definition.description ?? '',
       active: definition.id === selectedId,
     }));
+  const assetBase = import.meta.env.BASE_URL || '/';
+  const providerIcon = (name: string) => `${assetBase}${name.replace(/^\//, '')}`;
   const moduleIcons: Record<string, string> = {
-    airplay: '/providers/airplay.svg',
-    googleCast: '/providers/cast.svg',
-    sendspin: '/providers/sendspin.svg',
-    snapcast: '/providers/snapcast.svg',
-    sonos: '/providers/sonos.svg',
-    squeezelite: '/providers/squeezelite.svg',
+    airplay: providerIcon('providers/airplay.svg'),
+    googleCast: providerIcon('providers/cast.svg'),
+    sendspin: providerIcon('providers/sendspin.svg'),
+    snapcast: providerIcon('providers/snapcast.svg'),
+    sonos: providerIcon('providers/sonos.svg'),
+    squeezelite: providerIcon('providers/squeezelite.svg'),
   };
   const airplayLoaded = airplayDevices !== null;
   const airplayDeviceItems = airplayDevices ?? [];

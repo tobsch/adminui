@@ -782,17 +782,19 @@ function normalizeBridge(bridge: SpotifyBridgeConfig): SpotifyBridgeConfig {
 
 function resolveBridgeLogoUrl(provider?: string | null): string | null {
   const normalized = provider?.toLowerCase();
+  const base = import.meta.env.BASE_URL || '/';
+  const p = (name: string) => `${base}${name.replace(/^\//, '')}`;
   switch (normalized) {
     case 'musicassistant':
-      return '/providers/music-assistant.png';
+      return p('providers/music-assistant.png');
     case 'applemusic':
-      return '/providers/apple-music.svg';
+      return p('providers/apple-music.svg');
     case 'ytmusic':
-      return '/providers/youtube-music.svg';
+      return p('providers/youtube-music.svg');
     case 'deezer':
-      return '/providers/deezer.svg';
+      return p('providers/deezer.svg');
     case 'tidal':
-      return '/providers/tidal.svg';
+      return p('providers/tidal.svg');
     default:
       return null;
   }
