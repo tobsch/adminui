@@ -1,6 +1,8 @@
 import React from 'react';
 import { fetchLogs, openLogsStream, updateLogLevel } from '../services/logsApi';
 import './LogsView.css';
+import InlineState from '../components/InlineState';
+import SearchInput from '../components/SearchInput';
 
 type LogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug' | 'spam';
 
@@ -45,6 +47,30 @@ function classifyLogLine(line: string): LogTone | null {
   return null;
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function highlightMatches(text: string, regex: RegExp): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  regex.lastIndex = 0;
+  let last = 0;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    const start = match.index;
+    const value = match[0] ?? '';
+    if (start > last) nodes.push(text.slice(last, start));
+    if (value) nodes.push(<mark key={`${start}-${value}`} className="log-mark">{value}</mark>);
+    last = start + value.length;
+    if (value.length === 0) {
+      // Avoid infinite loops on weird regex edge cases.
+      regex.lastIndex += 1;
+    }
+  }
+  if (last < text.length) nodes.push(text.slice(last));
+  return nodes;
+}
+
 export default function LogsView(): JSX.Element {
   const [state, setState] = React.useState<LogsState>({
     content: '',
@@ -66,61 +92,65 @@ export default function LogsView(): JSX.Element {
   const viewerRef = React.useRef<HTMLDivElement | null>(null);
   const streamRef = React.useRef<EventSource | null>(null);
 
-  React.useEffect(() => {
-    let cancelled = false;
-
-    const load = async (): Promise<void> => {
-      setState((prev) => ({ ...prev, loading: true, error: null }));
-      try {
-        const data = await fetchLogs();
-        if (cancelled) return;
-        const limit =
-          typeof data.limit === 'number' && data.limit > 0 ? data.limit : LOG_VIEW_LIMIT;
-        const missing = Boolean(data.missing);
-        let content = '';
-        let truncated = false;
-        if (!missing && typeof data.log === 'string') {
-          const normalized = normalizeLogContent(data.log);
-          content = trimLogContent(normalized, limit);
-          truncated = content.length < normalized.length || Boolean(data.truncated);
-        }
-        const normalizedLevel =
-          typeof data.consoleLevel === 'string' ? data.consoleLevel.toLowerCase() : '';
-        const nextLevel = LOG_LEVELS.includes(normalizedLevel as LogLevel)
-          ? (normalizedLevel as LogLevel)
-          : null;
-
-        setState((prev) => ({
-          ...prev,
-          loading: false,
-          error: null,
-          missing,
-          content,
-          truncated,
-          limit,
-          size:
-            typeof data.size === 'number' && Number.isFinite(data.size) ? data.size : prev.size,
-          updatedAt:
-            typeof data.updatedAt === 'string' && data.updatedAt
-              ? data.updatedAt
-              : new Date().toISOString(),
-          consoleLevel: nextLevel ?? prev.consoleLevel,
-        }));
-      } catch (err) {
-        if (cancelled) return;
-        setState((prev) => ({
-          ...prev,
-          loading: false,
-          error: err instanceof Error ? err.message : 'Failed to load logs.',
-        }));
-      }
+  React.useLayoutEffect(() => {
+    if (typeof window === 'undefined') return;
+    const apply = (): void => {
+      const hero = document.querySelector('header.hero') as HTMLElement | null;
+      const tabs = document.querySelector('.tabs') as HTMLElement | null;
+      const offset = (hero?.offsetHeight ?? 0) + (tabs?.offsetHeight ?? 0);
+      document.documentElement.style.setProperty('--sticky-offset', `${offset}px`);
     };
-
-    void load();
-    return () => {
-      cancelled = true;
-    };
+    apply();
+    window.addEventListener('resize', apply);
+    return () => window.removeEventListener('resize', apply);
   }, []);
+
+  const loadLogs = React.useCallback(async (signal?: AbortSignal): Promise<void> => {
+    setState((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const data = await fetchLogs(signal);
+      if (signal?.aborted) return;
+      const limit = typeof data.limit === 'number' && data.limit > 0 ? data.limit : LOG_VIEW_LIMIT;
+      const missing = Boolean(data.missing);
+      let content = '';
+      let truncated = false;
+      if (!missing && typeof data.log === 'string') {
+        const normalized = normalizeLogContent(data.log);
+        content = trimLogContent(normalized, limit);
+        truncated = content.length < normalized.length || Boolean(data.truncated);
+      }
+      const normalizedLevel = typeof data.consoleLevel === 'string' ? data.consoleLevel.toLowerCase() : '';
+      const nextLevel = LOG_LEVELS.includes(normalizedLevel as LogLevel) ? (normalizedLevel as LogLevel) : null;
+
+      setState((prev) => ({
+        ...prev,
+        loading: false,
+        error: null,
+        missing,
+        content,
+        truncated,
+        limit,
+        size: typeof data.size === 'number' && Number.isFinite(data.size) ? data.size : prev.size,
+        updatedAt: typeof data.updatedAt === 'string' && data.updatedAt ? data.updatedAt : new Date().toISOString(),
+        consoleLevel: nextLevel ?? prev.consoleLevel,
+      }));
+    } catch (err) {
+      if (signal?.aborted) return;
+      setState((prev) => ({
+        ...prev,
+        loading: false,
+        error: err instanceof Error ? err.message : 'Failed to load logs.',
+      }));
+    }
+  }, []);
+
+  React.useEffect(() => {
+    const controller = new AbortController();
+    void loadLogs(controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [loadLogs]);
 
   React.useEffect(() => {
     const source = openLogsStream();
@@ -204,9 +234,8 @@ export default function LogsView(): JSX.Element {
     setState((prev) => (prev.autoScroll === nearBottom ? prev : { ...prev, autoScroll: nearBottom }));
   };
 
-  const handleLevelChange = async (event: React.ChangeEvent<HTMLSelectElement>): Promise<void> => {
-    const level = event.target.value as LogLevel;
-    setState((prev) => ({ ...prev, consoleLevel: level }));
+  const setConsoleLevel = React.useCallback(async (level: LogLevel): Promise<void> => {
+    setState((prev) => ({ ...prev, consoleLevel: level, error: null }));
     try {
       await updateLogLevel(level);
     } catch (err) {
@@ -215,7 +244,7 @@ export default function LogsView(): JSX.Element {
         error: err instanceof Error ? err.message : 'Failed to update log level.',
       }));
     }
-  };
+  }, []);
 
   const handleDownload = (): void => {
     if (!state.content) return;
@@ -251,6 +280,16 @@ export default function LogsView(): JSX.Element {
       .join('\n');
   }, [state.content, filterText]);
 
+  const highlightRegex = React.useMemo((): RegExp | null => {
+    const needle = filterText.trim();
+    if (!needle) return null;
+    try {
+      return new RegExp(escapeRegExp(needle), 'ig');
+    } catch {
+      return null;
+    }
+  }, [filterText]);
+
   const displayContent = filteredContent;
   const displayLines = React.useMemo(() => {
     if (!displayContent) return [];
@@ -259,69 +298,72 @@ export default function LogsView(): JSX.Element {
 
   return (
     <div className="logs-layout">
-      <div className="logs-shell">
-        <div className="logs-hero">
-          <div>
-            <p className="logs-eyebrow">System logs</p>
-            <h1>Live output</h1>
-            <p className="logs-subtitle">Inspect runtime output, adjust verbosity, and follow the live stream.</p>
-          </div>
-        </div>
+      <div className="logs-shell panel shell-glass">
+	        <div className="logs-hero panel">
+	          <div>
+	            <p className="logs-eyebrow page-hero__eyebrow">System logs</p>
+	            <h1 className="page-hero__title">Live output</h1>
+	            <p className="logs-subtitle page-hero__subtitle">
+	              Inspect runtime output, adjust verbosity, and follow the live stream.
+	            </p>
+	          </div>
+	        </div>
 
         <div className="logs-header">
-          <div className="logs-toolbar">
+          <div className="logs-toolbar toolbar">
             <div className="logs-filter">
               <label className="sr-only" htmlFor="logs-filter">
                 Filter
               </label>
-              <input
+              <SearchInput
                 id="logs-filter"
-                type="text"
-                placeholder="Filter lines…"
                 value={filterText}
-                onChange={(e) => setFilterText(e.target.value)}
-                className="logs-filter-control"
+                onChange={setFilterText}
+                placeholder="Filter lines…"
+                ariaLabel="Filter log lines"
+                reset={{
+                  label: 'Reset',
+                  onClick: () => setFilterText(''),
+                  disabled: !filterText,
+                  ariaLabel: 'Reset filter',
+                  title: 'Reset filter',
+                }}
               />
             </div>
-            <div className="logs-header-level">
-              <label className="sr-only" htmlFor="log-level">
-                Console level
-              </label>
-              <select
-                id="log-level"
-                value={state.consoleLevel}
-                onChange={handleLevelChange}
-                className="logs-filter-control"
-              >
-                {LOG_LEVELS.map((level) => (
-                  <option key={level} value={level}>
-                    {level}
-                  </option>
-                ))}
-              </select>
+            <div className="logs-level-strip" role="group" aria-label="Console level">
+              {LOG_LEVELS.map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  className={`chip chip--sm ${state.consoleLevel === level ? 'is-active' : ''}`}
+                  onClick={() => void setConsoleLevel(level)}
+                >
+                  {level === 'none' ? 'OFF' : level.toUpperCase()}
+                </button>
+              ))}
             </div>
             <div className="logs-toolbar__actions">
               <button
                 type="button"
-                className={`logs-pill ${state.autoScroll ? 'is-active' : ''}`}
+                className={`chip chip--sm ${state.autoScroll ? 'is-active' : ''}`}
                 onClick={() => setState((prev) => ({ ...prev, autoScroll: !prev.autoScroll }))}
               >
                 Auto-scroll
               </button>
               <button
                 type="button"
-                className={`logs-pill ${wrapLines ? 'is-active' : ''}`}
+                className={`chip chip--sm ${wrapLines ? 'is-active' : ''}`}
                 onClick={() => setWrapLines((prev) => !prev)}
               >
                 Wrap lines
               </button>
-              <button type="button" className="logs-pill" onClick={handleCopy} disabled={!displayContent}>
+              <button type="button" className="btn btn--secondary btn--compact" onClick={handleCopy} disabled={!displayContent}>
                 Copy
               </button>
-              <button type="button" className="logs-pill" onClick={handleDownload} disabled={!state.content}>
+              <button type="button" className="btn btn--secondary btn--compact" onClick={handleDownload} disabled={!state.content}>
                 Download
               </button>
-              <button type="button" className="logs-pill logs-pill--ghost" onClick={handleClear} disabled={!state.content}>
+              <button type="button" className="btn btn--ghost btn--compact" onClick={handleClear} disabled={!state.content}>
                 Clear
               </button>
             </div>
@@ -329,20 +371,30 @@ export default function LogsView(): JSX.Element {
         </div>
 
         <div className="logs-status-row">
-          {state.loading && <span className="logs-status subtle">Loading logs…</span>}
-          {state.error && <span className="logs-status error">{state.error}</span>}
-          {state.streamError && !state.error && (
-            <span className="logs-status warning">{state.streamError}</span>
-          )}
-          {state.missing && !state.loading && !state.error && (
-            <span className="logs-status subtle">
-              No log entries yet. Interact with the system to generate activity.
-            </span>
-          )}
+          {state.error ? (
+            <InlineState
+              kind="error"
+              title="Logs unavailable"
+              message={state.error}
+              action={{ label: 'Retry', onClick: () => void loadLogs() }}
+              compact
+            />
+          ) : state.loading ? (
+            <InlineState kind="loading" title="Loading logs" message="Fetching latest output…" compact />
+          ) : state.streamError ? (
+            <InlineState kind="info" tone="warn" title="Live stream issue" message={state.streamError} compact />
+          ) : state.missing ? (
+            <InlineState
+              kind="empty"
+              title="No log entries yet"
+              message="Interact with the system to generate activity."
+              compact
+            />
+          ) : null}
           {!state.autoScroll && (
             <button
               type="button"
-              className="logs-autoscroll"
+              className="btn btn--secondary btn--compact"
               onClick={() => setState((prev) => ({ ...prev, autoScroll: true }))}
             >
               Jump to latest
@@ -368,7 +420,7 @@ export default function LogsView(): JSX.Element {
                         key={`${index}-${line.slice(0, 24)}`}
                         className={tone ? `log-line log-line--${tone}` : 'log-line'}
                       >
-                        {line}
+                        {highlightRegex ? highlightMatches(line, highlightRegex) : line}
                         {suffix}
                       </span>
                     );

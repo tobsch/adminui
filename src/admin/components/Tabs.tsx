@@ -9,6 +9,8 @@ import {
 } from '../config/apiConfig';
 
 type TabKey = string;
+type UiDensity = 'dense' | 'comfortable';
+const DENSITY_STORAGE_KEY = 'lox.admin.density';
 
 interface TabsProps {
   active: TabKey;
@@ -20,7 +22,16 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
   const [apiHost, setApiHost] = React.useState('');
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [hostHistory, setHostHistory] = React.useState<string[]>([]);
+  const [density, setDensity] = React.useState<UiDensity>(() => {
+    if (typeof document === 'undefined') return 'dense';
+    const stored = typeof window !== 'undefined' ? window.localStorage.getItem(DENSITY_STORAGE_KEY) : null;
+    if (stored === 'comfortable') return 'comfortable';
+    const current = document.documentElement.dataset.density;
+    return current === 'comfortable' ? 'comfortable' : 'dense';
+  });
   const accountRef = React.useRef<HTMLDivElement | null>(null);
+  const menuRef = React.useRef<HTMLDivElement | null>(null);
+  const tabRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -55,19 +66,58 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
     };
   }, [menuOpen]);
 
+  React.useEffect(() => {
+    if (!menuOpen) return;
+    window.setTimeout(() => {
+      const first = menuRef.current?.querySelector<HTMLElement>('button:not(:disabled)');
+      first?.focus?.();
+    }, 0);
+  }, [menuOpen]);
+
   const accountDetail = apiHost || hostHistory[0] || 'Default';
   const menuHosts = apiHost ? [apiHost, ...hostHistory.filter((host) => host !== apiHost)] : hostHistory;
+  const densityLabel = density === 'dense' ? 'Compact' : 'Comfortable';
 
   return (
     <nav className="tabs" aria-label="Admin navigation">
       <div className="tabs__inner">
-        <ul>
+        <ul
+          onKeyDown={(event) => {
+            if (!tabs.length) return;
+            const idx = tabs.findIndex((t) => t === active);
+            const current = idx >= 0 ? idx : 0;
+            const moveTo = (nextIndex: number) => {
+              const nextTab = tabs[nextIndex];
+              if (!nextTab) return;
+              onChange(nextTab);
+              tabRefs.current[nextIndex]?.focus?.();
+            };
+            if (event.key === 'ArrowRight') {
+              event.preventDefault();
+              moveTo((current + 1) % tabs.length);
+            } else if (event.key === 'ArrowLeft') {
+              event.preventDefault();
+              moveTo((current - 1 + tabs.length) % tabs.length);
+            } else if (event.key === 'Home') {
+              event.preventDefault();
+              moveTo(0);
+            } else if (event.key === 'End') {
+              event.preventDefault();
+              moveTo(tabs.length - 1);
+            }
+          }}
+        >
           {tabs.map((tab) => (
             <li key={tab}>
               <button
                 type="button"
                 className={active === tab ? 'active' : ''}
                 onClick={() => onChange(tab)}
+                ref={(node) => {
+                  const index = tabs.findIndex((t) => t === tab);
+                  if (index >= 0) tabRefs.current[index] = node;
+                }}
+                aria-current={active === tab ? 'page' : undefined}
               >
                 <span className="tabs__label">{formatLabel(tab)}</span>
               </button>
@@ -85,6 +135,15 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
           }}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              setMenuOpen(true);
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              setMenuOpen(false);
+            }
+          }}
         >
           <span className="tabs-account__avatar" aria-hidden="true">
             <i className="ar-icon--size-x24 icon-user-circle-single" aria-hidden="true" />
@@ -94,13 +153,45 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
             <span className="tabs-account__role">{accountDetail}</span>
           </div>
         </button>
-        {menuOpen && (
-          <div className="tabs-account__menu" role="menu">
-            <div className="tabs-account__menu-title">AudioServers</div>
+	        {menuOpen && (
+	          <div
+            ref={menuRef}
+            className="tabs-account__menu"
+            role="menu"
+            onKeyDownCapture={(event) => {
+              const root = menuRef.current;
+              if (!root) return;
+              const items = Array.from(root.querySelectorAll<HTMLElement>('button:not(:disabled)'));
+              if (!items.length) return;
+              const activeEl = document.activeElement as HTMLElement | null;
+              const currentIndex = activeEl ? items.indexOf(activeEl) : -1;
+              const focusAt = (index: number) => {
+                const next = items[index];
+                next?.focus?.();
+              };
+              if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                focusAt((currentIndex + 1) % items.length);
+              } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                focusAt((currentIndex - 1 + items.length) % items.length);
+              } else if (event.key === 'Home') {
+                event.preventDefault();
+                focusAt(0);
+              } else if (event.key === 'End') {
+                event.preventDefault();
+                focusAt(items.length - 1);
+              } else if (event.key === 'Escape') {
+                event.preventDefault();
+                setMenuOpen(false);
+              }
+            }}
+	          >
+	            <div className="tabs-account__menu-title">AudioServers</div>
             {menuHosts.length ? (
               menuHosts.map((host) => (
                 <div key={host} className="tabs-account__menu-row">
-                  <button
+	            <button
                     type="button"
                     className={`tabs-account__menu-item${host === apiHost ? ' is-active' : ''}`}
                     onClick={() => {
@@ -156,10 +247,32 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
               }}
               role="menuitem"
             >
-              <span className="tabs-account__menu-host">Add AudioServer…</span>
-            </button>
-          </div>
-        )}
+	              <span className="tabs-account__menu-host">Add AudioServer…</span>
+	            </button>
+	            <div className="tabs-account__menu-sep" role="separator" aria-hidden="true" />
+	            <div className="tabs-account__menu-title">Appearance</div>
+	            <button
+	              type="button"
+	              className="tabs-account__menu-item tabs-account__menu-item--toggle"
+	              onClick={() => {
+	                const next: UiDensity = density === 'dense' ? 'comfortable' : 'dense';
+	                setDensity(next);
+	                try {
+	                  window.localStorage.setItem(DENSITY_STORAGE_KEY, next);
+	                } catch {
+	                  // ignore
+	                }
+	                document.documentElement.dataset.density = next;
+	              }}
+	              role="menuitem"
+	            >
+	              <span className="tabs-account__menu-left">
+	                <span className="tabs-account__menu-host">Density</span>
+	                <span className="tabs-account__menu-state">{densityLabel}</span>
+	              </span>
+	            </button>
+	          </div>
+	        )}
       </div>
     </nav>
   );

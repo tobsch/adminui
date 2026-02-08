@@ -16,7 +16,7 @@ export default function ContentHero({
   renderHeroStatValue,
 }: ContentHeroProps): JSX.Element {
   return (
-    <div className="content-hero">
+    <div className="content-hero panel">
       <div className="content-hero__copy">
         <p className="page-hero__eyebrow">AudioServer sources</p>
         <h1 className="page-hero__title">Content</h1>
@@ -24,13 +24,12 @@ export default function ContentHero({
           A consolidated view of AudioServer content: built-in Loxone services, external bridges, and alerts for your installation.
         </p>
       </div>
-      <ul className="content-hero__stats">
+      <ul className="content-hero__stats data-rows" aria-label="Content summary">
         {heroStats.map((stat) => (
-          <li key={stat.label}>
-            <span className="content-hero__stat-label">{stat.label}</span>
-            <span className="content-hero__stat-value">
-              {renderHeroStatValue(stat.value, stat.loading)}
-            </span>
+          <li key={stat.label} className="content-hero__stat data-row">
+            <span className="data-row__label">{stat.label}</span>
+            <span className="data-row__divider" aria-hidden="true" />
+            <span className="data-row__value">{renderHeroStatValue(stat.value, stat.loading)}</span>
           </li>
         ))}
       </ul>

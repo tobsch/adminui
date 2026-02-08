@@ -9,6 +9,7 @@ import AudioToolbar from './audio/AudioToolbar';
 import { compactIoLabel, formatBackend, formatTech } from './audio/formatters';
 import AudioSnapshot from './audio/AudioSnapshot';
 import TechSummary from './audio/TechSummary';
+import InlineState from '../components/InlineState';
 
 type ViewState = {
   loading: boolean;
@@ -401,7 +402,7 @@ export default function AudioView(): JSX.Element {
 
   return (
     <div className="audio-layout">
-      <div className="audio-shell">
+      <div className="audio-shell panel shell-glass">
         <AudioHero
           stats={[
             {
@@ -439,10 +440,38 @@ export default function AudioView(): JSX.Element {
           issueCount={issueCount}
         />
 
-        {view.loading && <p className="audio-status subtle">Loading audio state…</p>}
-        {view.error && <p className="audio-status error">{view.error}</p>}
+        {view.loading && (
+          <InlineState
+            kind="loading"
+            title="Loading audio state"
+            message="Fetching live sessions and system metrics…"
+            compact
+          />
+        )}
+        {view.error && (
+          <InlineState
+            kind="error"
+            title="Audio state unavailable"
+            message={view.error}
+            action={{ label: 'Retry', onClick: () => void pollStates(), variant: 'secondary' }}
+            compact
+          />
+        )}
         {!view.loading && !view.error && filteredStates.length === 0 && (
-          <p className="audio-status subtle">No sessions match this filter.</p>
+          <InlineState
+            kind="empty"
+            title="No sessions match this filter"
+            message="Clear your search or switch the filter to see all sessions."
+            action={{
+              label: 'Clear filters',
+              onClick: () => {
+                setAudioQuery('');
+                setAudioFilter('all');
+              },
+              variant: 'secondary',
+            }}
+            compact
+          />
         )}
 
         <section className="audio-section">

@@ -24,11 +24,11 @@ export default function TechSummary({ techParts, protocol }: TechSummaryProps): 
             {techParts.quality}
           </span>
         )}
-        {protocol && <span className="audio-chip audio-chip--ghost">{protocol}</span>}
-        {techParts.streamTotal && <span className="audio-chip audio-chip--ghost">{techParts.streamTotal}</span>}
-        {techParts.throughput && <span className="audio-chip audio-chip--ghost">{techParts.throughput}</span>}
+        {protocol && <span className="chip chip--sm chip--static">{protocol}</span>}
+        {techParts.streamTotal && <span className="chip chip--sm chip--static">{techParts.streamTotal}</span>}
+        {techParts.throughput && <span className="chip chip--sm chip--static">{techParts.throughput}</span>}
         {techParts.subscribers ? (
-          <span className="audio-chip audio-chip--ghost">
+          <span className="chip chip--sm chip--static">
             {techParts.subscribers} listener{techParts.subscribers === 1 ? '' : 's'}
           </span>
         ) : null}
@@ -140,7 +140,7 @@ export default function TechSummary({ techParts, protocol }: TechSummaryProps): 
       {techParts.notes?.length ? (
         <div className="audio-tech__notes">
           {techParts.notes.map((note, idx) => (
-            <span key={`note-${idx}`} className="audio-chip audio-chip--ghost">
+            <span key={`note-${idx}`} className="chip chip--sm chip--static">
               {note}
             </span>
           ))}

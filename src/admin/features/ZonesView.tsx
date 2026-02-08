@@ -1,8 +1,13 @@
 import React from 'react';
-import { createPortal } from 'react-dom';
 import './ZonesView.css';
 import { getConfig } from '../services/setupApi';
 import { updateZones, purgeZoneFavorites, purgeZoneRecents } from '../services/zonesApi';
+import { useGlobalAlert } from '../components/GlobalAlert';
+import { useConfirm } from '../components/ConfirmDialog';
+import InlineState from '../components/InlineState';
+import Modal from '../components/Modal';
+import SearchInput from '../components/SearchInput';
+import Row from '../components/Row';
 import {
   getTransportDefinitions,
   discoverAirplayDevices,
@@ -93,7 +98,6 @@ export default function ZonesView(): JSX.Element {
     groupLabel?: string;
     type: 'output' | 'spotify';
   } | null>(null);
-  const lastModalFocusRef = React.useRef<HTMLElement | null>(null);
   const modalCloseRef = React.useRef<HTMLButtonElement | null>(null);
   const [transportDefinitions, setTransportDefinitions] = React.useState<TransportConfigDefinition[]>([]);
   const [hasSpotifyAccounts, setHasSpotifyAccounts] = React.useState(false);
@@ -110,66 +114,60 @@ export default function ZonesView(): JSX.Element {
     spotifyEnabled: true,
     bluetoothEnabled: true,
   });
-  const modalOpen = Boolean(activeZoneModal);
+  const { push: pushAlert } = useGlobalAlert();
+  const { confirm } = useConfirm();
   const closeZoneModal = React.useCallback((): void => {
     setActiveZoneModal(null);
   }, []);
 
-  React.useEffect(() => {
-    let cancelled = false;
-
-    async function load(): Promise<void> {
-      try {
-        const [cfg, definitions] = await Promise.all([getConfig(), getTransportDefinitions()]);
-        if (cancelled) return;
-        const data = cfg as ConfigResponse;
-        const rawZones = data.config?.zones ?? [];
-        const spotifyAccounts = Array.isArray(data.config?.content?.spotify?.accounts)
-          ? data.config?.content?.spotify?.accounts
-          : [];
-        const base = (data.config?.system?.audioserver?.macId ?? '').toUpperCase();
-        const hasAccounts = spotifyAccounts.length > 0;
-        const inputs = data.config?.inputs ?? {};
-        setHasSpotifyAccounts(hasAccounts);
-        setBaseSerial(base);
-        setGlobalInputs({
-          airplayEnabled: inputs.airplay?.enabled !== false,
-          spotifyEnabled: inputs.spotify?.enabled !== false,
-          bluetoothEnabled: inputs.bluetooth?.enabled !== false,
-        });
-        setTransportDefinitions(definitions);
-        const sanitizedZones = rawZones.map((zone) => {
-          const next: Zone = { ...zone };
-          const inputs: ZoneInputConfig = { ...(zone.inputs ?? {}) };
-          if (!hasAccounts) {
-            inputs.spotify = { ...(inputs.spotify ?? {}), enabled: false, offload: false };
-            if (inputs.spotify && 'deviceId' in inputs.spotify) {
-              delete (inputs.spotify as any).deviceId;
-            }
+  const refreshZones = React.useCallback(async (signal?: AbortSignal): Promise<void> => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [cfg, definitions] = await Promise.all([getConfig(), getTransportDefinitions()]);
+      if (signal?.aborted) return;
+      const data = cfg as ConfigResponse;
+      const rawZones = data.config?.zones ?? [];
+      const spotifyAccounts = Array.isArray(data.config?.content?.spotify?.accounts)
+        ? data.config?.content?.spotify?.accounts
+        : [];
+      const base = (data.config?.system?.audioserver?.macId ?? '').toUpperCase();
+      const hasAccounts = spotifyAccounts.length > 0;
+      const inputs = data.config?.inputs ?? {};
+      setHasSpotifyAccounts(hasAccounts);
+      setBaseSerial(base);
+      setGlobalInputs({
+        airplayEnabled: inputs.airplay?.enabled !== false,
+        spotifyEnabled: inputs.spotify?.enabled !== false,
+        bluetoothEnabled: inputs.bluetooth?.enabled !== false,
+      });
+      setTransportDefinitions(definitions);
+      const sanitizedZones = rawZones.map((zone) => {
+        const next: Zone = { ...zone };
+        const inputs: ZoneInputConfig = { ...(zone.inputs ?? {}) };
+        if (!hasAccounts) {
+          inputs.spotify = { ...(inputs.spotify ?? {}), enabled: false, offload: false };
+          if (inputs.spotify && 'deviceId' in inputs.spotify) {
+            delete (inputs.spotify as any).deviceId;
           }
-          next.inputs = inputs;
-          return next;
-        });
-        setZoneGroups(
-          groupZones(
-            sanitizedZones,
-            buildSourceDirectory(data.config?.system?.audioserver),
-            base,
-          ),
-        );
-      } catch (err) {
-        if (!cancelled) setError(String(err));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+        }
+        next.inputs = inputs;
+        return next;
+      });
+      setZoneGroups(groupZones(sanitizedZones, buildSourceDirectory(data.config?.system?.audioserver), base));
+    } catch (err) {
+      if (signal?.aborted) return;
+      setError(String(err));
+    } finally {
+      if (!signal?.aborted) setLoading(false);
     }
-
-    load();
-
-    return () => {
-      cancelled = true;
-    };
   }, []);
+
+  React.useEffect(() => {
+    const controller = new AbortController();
+    void refreshZones(controller.signal);
+    return () => controller.abort();
+  }, [refreshZones]);
 
   const snapcastTileIds = React.useMemo(() => {
     const ids = new Set<string>();
@@ -235,7 +233,7 @@ export default function ZonesView(): JSX.Element {
     const raw = snapcastTileLatencyDrafts[clientId];
     const parsed = typeof nextValue === 'number' ? nextValue : Number(raw);
     if (!Number.isFinite(parsed)) {
-      window.alert?.('Latency must be a number.');
+      pushAlert({ tone: 'error', title: 'Invalid latency', message: 'Latency must be a number.' });
       return;
     }
     try {
@@ -250,9 +248,11 @@ export default function ZonesView(): JSX.Element {
       );
       setSnapcastTileLatencyDrafts((prev) => ({ ...prev, [clientId]: String(result.latency) }));
     } catch (err) {
-      window.alert?.(
-        err instanceof Error ? err.message : typeof err === 'string' ? err : 'Failed to update latency',
-      );
+      pushAlert({
+        tone: 'error',
+        title: 'Latency update failed',
+        message: err instanceof Error ? err.message : typeof err === 'string' ? err : 'Failed to update latency',
+      });
     }
   }
 
@@ -314,53 +314,6 @@ export default function ZonesView(): JSX.Element {
     return groups;
   }, [displayGroups, outputFilter, zoneQuery]);
 
-  const renderModal = React.useCallback(
-    (node: React.ReactNode): React.ReactPortal | null => {
-      if (typeof document === 'undefined') return null;
-      return createPortal(node, document.body);
-    },
-    [],
-  );
-
-  React.useEffect(() => {
-    if (typeof document === 'undefined') return undefined;
-    const className = 'modal-open';
-    if (modalOpen) {
-      document.body.classList.add(className);
-      if (typeof window !== 'undefined') {
-        window.scrollTo({ top: 0, behavior: 'auto' });
-      }
-    } else {
-      document.body.classList.remove(className);
-    }
-    return () => {
-      document.body.classList.remove(className);
-    };
-  }, [modalOpen, closeZoneModal]);
-
-  React.useEffect(() => {
-    if (!modalOpen) return;
-    if (typeof window === 'undefined') return;
-
-    lastModalFocusRef.current = document.activeElement as HTMLElement | null;
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      closeZoneModal();
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    // Defer focus so the button exists after portal render.
-    window.setTimeout(() => modalCloseRef.current?.focus(), 0);
-
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      lastModalFocusRef.current?.focus?.();
-      lastModalFocusRef.current = null;
-    };
-  }, [modalOpen]);
-
   const updateZoneMaintenance = React.useCallback((zoneId: number, patch: Partial<ZoneMaintenanceIndicator>) => {
     setMaintenanceState((prev) => ({
       ...prev,
@@ -377,12 +330,12 @@ export default function ZonesView(): JSX.Element {
       try {
         await purgeZoneFavorites(zoneId);
       } catch (err) {
-        window.alert?.(`Failed to purge favorites: ${String(err)}`);
+        pushAlert({ tone: 'error', title: 'Purge failed', message: `Failed to purge favorites: ${String(err)}` });
       } finally {
         updateZoneMaintenance(zoneId, { favoritesPurge: false });
       }
     },
-    [updateZoneMaintenance],
+    [pushAlert, updateZoneMaintenance],
   );
 
   const handleZoneRecentsPurge = React.useCallback(
@@ -391,12 +344,12 @@ export default function ZonesView(): JSX.Element {
       try {
         await purgeZoneRecents(zoneId);
       } catch (err) {
-        window.alert?.(`Failed to purge recents: ${String(err)}`);
+        pushAlert({ tone: 'error', title: 'Purge failed', message: `Failed to purge recents: ${String(err)}` });
       } finally {
         updateZoneMaintenance(zoneId, { recentsPurge: false });
       }
     },
-    [updateZoneMaintenance],
+    [pushAlert, updateZoneMaintenance],
   );
 
   const totalZones = zoneGroups.reduce((sum, g) => sum + g.zones.length, 0);
@@ -438,7 +391,11 @@ export default function ZonesView(): JSX.Element {
   function handleAddExtension(): void {
     if (!canAddExtension) {
       if (!baseSerial) return;
-      window.alert?.(`Maximum of ${MAX_EXTENSION_COUNT} extensions reached.`);
+      pushAlert({
+        tone: 'warn',
+        title: 'Extension limit reached',
+        message: `Maximum of ${MAX_EXTENSION_COUNT} extensions reached.`,
+      });
       return;
     }
     const indexes = new Set<number>();
@@ -454,7 +411,11 @@ export default function ZonesView(): JSX.Element {
       if (v > highest) highest = v;
     });
     if (indexes.size >= MAX_EXTENSION_COUNT) {
-      window.alert?.(`Maximum of ${MAX_EXTENSION_COUNT} extensions reached.`);
+      pushAlert({
+        tone: 'warn',
+        title: 'Extension limit reached',
+        message: `Maximum of ${MAX_EXTENSION_COUNT} extensions reached.`,
+      });
       return;
     }
     const next = highest + 1;
@@ -575,7 +536,7 @@ export default function ZonesView(): JSX.Element {
       );
       await updateZones([{ id: zoneId, inputs }]);
     } catch (err) {
-      window.alert?.(`Failed to update inputs: ${String(err)}`);
+      pushAlert({ tone: 'error', title: 'Update failed', message: `Failed to update inputs: ${String(err)}` });
     } finally {
       setSaving(false);
     }
@@ -601,7 +562,7 @@ export default function ZonesView(): JSX.Element {
       );
       await updateZones([{ id: zoneId, transports }]);
     } catch (err) {
-      window.alert?.(`Failed to update outputs: ${String(err)}`);
+      pushAlert({ tone: 'error', title: 'Update failed', message: `Failed to update outputs: ${String(err)}` });
     } finally {
       setSaving(false);
     }
@@ -609,8 +570,8 @@ export default function ZonesView(): JSX.Element {
 
   return (
     <div className="zones-layout">
-      <div className="zones-shell">
-        <header className="zones-hero">
+      <div className="zones-shell shell-glass">
+        <header className="zones-hero panel">
           <div>
             <p className="zones-hero__eyebrow page-hero__eyebrow">AudioServer zones</p>
             <h1 className="page-hero__title">Zones & outputs</h1>
@@ -619,23 +580,16 @@ export default function ZonesView(): JSX.Element {
             </p>
           </div>
           <div className="zones-hero__actions">
-            <div className="zones-search">
-              <input
-                type="search"
-                placeholder="Search zones"
-                value={zoneQuery}
-                onChange={(event) => setZoneQuery(event.target.value)}
-                aria-label="Search zones"
-              />
-              {zoneQuery && (
-                <button type="button" onClick={() => setZoneQuery('')} aria-label="Clear search">
-                  ×
-                </button>
-              )}
-            </div>
+            <SearchInput
+              className="zones-search"
+              value={zoneQuery}
+              onChange={setZoneQuery}
+              placeholder="Search zones"
+              ariaLabel="Search zones"
+            />
             <button
               type="button"
-              className="secondary"
+              className="btn btn--secondary"
               onClick={handleAddExtension}
               disabled={!canAddExtension}
             >
@@ -644,21 +598,36 @@ export default function ZonesView(): JSX.Element {
           </div>
         </header>
 
-        {loading && <p className="zones-loading">Loading zones…</p>}
-        {error && <p className="zones-error">{error}</p>}
+        {loading && (
+          <InlineState kind="loading" title="Loading zones" message="Fetching zone configuration and outputs…" />
+        )}
+        {error && (
+          <InlineState
+            kind="error"
+            title="Zones unavailable"
+            message={error}
+            action={{ label: 'Retry', onClick: () => void refreshZones() }}
+          />
+        )}
 
         {!loading && !error && (
           <div className="zones-grid">
             {filteredGroups.length === 0 && (
-              <div className="zones-empty">
-                <p className="zones-empty__title">No zones match this filter</p>
-                <p className="zones-empty__text">
-                  Try switching the output filter to see all zones or a different subset.
-                </p>
-              </div>
+              <InlineState
+                kind="empty"
+                title="No zones match this filter"
+                message="Try switching the output filter to see all zones, or clear your search."
+                action={{
+                  label: 'Clear filters',
+                  onClick: () => {
+                    setZoneQuery('');
+                    setOutputFilter('all');
+                  },
+                }}
+              />
             )}
             {filteredGroups.map((group) => (
-              <article key={group.key} className="zone-card">
+              <article key={group.key} className="zone-card card card--hover">
                 <header>
                   <div>
                     <p className="zone-source">{group.label || 'AudioServer'}</p>
@@ -668,21 +637,21 @@ export default function ZonesView(): JSX.Element {
                     <div className="zones-filter-actions zone-card__filters">
                       <button
                         type="button"
-                        className={`chip-button${outputFilter === 'all' ? ' is-active' : ''}`}
+                        className={`chip chip--sm${outputFilter === 'all' ? ' is-active' : ''}`}
                         onClick={() => setOutputFilter('all')}
                       >
                         All
                       </button>
                       <button
                         type="button"
-                        className={`chip-button${outputFilter === 'assigned' ? ' is-active' : ''}`}
+                        className={`chip chip--sm${outputFilter === 'assigned' ? ' is-active' : ''}`}
                         onClick={() => setOutputFilter('assigned')}
                       >
                         With output
                       </button>
                       <button
                         type="button"
-                        className={`chip-button${outputFilter === 'unassigned' ? ' is-active' : ''}`}
+                        className={`chip chip--sm${outputFilter === 'unassigned' ? ' is-active' : ''}`}
                         onClick={() => setOutputFilter('unassigned')}
                       >
                         Needs output
@@ -744,18 +713,16 @@ export default function ZonesView(): JSX.Element {
                   const snapcastClientIds =
                     primaryTransport?.id === 'snapcast' ? extractClientIds(primaryTransport) : [];
                   return (
-                    <li key={zone.id} className="zone-row">
-                      <div className="zone-row__header">
-                        <div className="zone-row__identity">
-                          <div className="zone-title-stack">
-                            <span className="zone-name">{zone.name}</span>
-                            {zone.sourceSerial && (
-                              <span className="zone-meta">{formatSerial(zone.sourceSerial)}</span>
-                            )}
-                          </div>
-                        </div>
-                        <span className="zone-id-plain">#{zone.id}</span>
-                      </div>
+                    <li key={zone.id} className="zone-row card card--pad-sm card--hover">
+                      <Row
+                        className="zone-row__header"
+                        compact
+                        title={<span className="zone-name">{zone.name}</span>}
+                        subtitle={
+                          zone.sourceSerial ? <span className="zone-meta">{formatSerial(zone.sourceSerial)}</span> : undefined
+                        }
+                        actions={<span className="zone-id-plain">#{zone.id}</span>}
+                      />
 
                       <div className="zone-tile__split">
                         <div className="zone-section">
@@ -919,7 +886,7 @@ export default function ZonesView(): JSX.Element {
                             <div className="zone-maintenance-controls">
                               <button
                                 type="button"
-                                className="button-compact"
+                                className="btn btn--primary btn--compact"
                                 onClick={() => void handleZoneFavoritesPurge(zone.id)}
                                 disabled={maintenance.favoritesPurge}
                               >
@@ -935,7 +902,7 @@ export default function ZonesView(): JSX.Element {
                             <div className="zone-maintenance-controls">
                               <button
                                 type="button"
-                                className="button-compact"
+                                className="btn btn--primary btn--compact"
                                 onClick={() => void handleZoneRecentsPurge(zone.id)}
                                 disabled={maintenance.recentsPurge}
                               >
@@ -953,159 +920,183 @@ export default function ZonesView(): JSX.Element {
             ))}
           </div>
         )}
-        {activeZoneInfo?.zone &&
-          activeZoneModal?.type === 'output' &&
-          renderModal(
-            <div className="zones-modal-backdrop" onClick={closeZoneModal} role="presentation">
-              <div
-                className="zones-modal zones-modal--output"
-                onClick={(event) => event.stopPropagation()}
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="zone-output-modal-title"
-                aria-describedby="zone-output-modal-meta"
-              >
-                <div className="zones-modal__body">
-                  {(() => {
-                    const activeTransport = getPrimaryTransport(activeZoneInfo.zone);
-                    const activeLabel = activeTransport ? describeTransport(activeTransport) : 'No output';
-                    const activeType =
-                      activeTransport && activeTransport.id
-                        ? activeTransport.id === 'googleCast' && (activeTransport as any)?.useSendspin
-                          ? 'Sendspin over Cast'
-                          : definitionMap.get(activeTransport.id)?.label ?? activeTransport.id
-                        : 'Offload only';
-                    const hasWebPlayer = zoneHasWebPlayer(activeZoneInfo.zone);
-                    return (
-                      <section className="zone-detail-block">
-                        <header className="zone-output-modal__header">
-                          <div className="zone-detail-row zone-output-modal__title-row">
-                            <div className="zone-output-modal__title-stack">
-                              <p className="zone-section-title" id="zone-output-modal-title">
-                                Output routing
-                              </p>
-                              <p className="zone-output-modal__meta" id="zone-output-modal-meta">
-                                Zone {activeZoneInfo.zone.name} · #{activeZoneInfo.zone.id} ·{' '}
-                                {activeZoneInfo.groupLabel ?? 'AudioServer'}
-                              </p>
-                            </div>
-                            <button
-                              ref={modalCloseRef}
-                              type="button"
-                              className="zones-modal-close"
-                              onClick={closeZoneModal}
-                              aria-label="Close zone configuration"
-                            >
-                              ×
-                            </button>
-                          </div>
-                        </header>
-                        <div className="zone-output-modal__layout">
-                          <aside className="zone-output-modal__summary-card">
-                            <div className="zone-output-modal__summary-card__badge">Active</div>
-                            <p className="zone-output-modal__summary-card__title">{activeLabel}</p>
-                            <p className="zone-output-modal__summary-card__meta">{activeType}</p>
-                            <div className="zone-output-modal__summary-actions">
-                              {hasWebPlayer && (
-                                <button
-                                  type="button"
-                                  className="zone-output-modal__action"
-                                  onClick={() =>
-                                    window.open(
-                                      `/zoneplayer/?zone=${activeZoneInfo.zone.id}&autoconnect=1`,
-                                      '_blank',
-                                      'noopener,noreferrer',
-                                    )
-                                  }
-                                >
-                                  Listen
-                                </button>
-                              )}
-                              {activeTransport && (
-                                <button
-                                  type="button"
-                                  className="zone-output-modal__action zone-output-modal__action--danger"
-                                  onClick={() => {
-                                    if (window.confirm(`Remove output for ${activeZoneInfo.zone.name}?`)) {
-                                      void handleTransportChange(activeZoneInfo.zone.id, null);
-                                    }
-                                  }}
-                                >
-                                  Clear output
-                                </button>
-                              )}
-                            </div>
-                            <p className="zone-output-modal__summary-note">Changes apply instantly.</p>
-                          </aside>
-                          <ZoneOutputEditor
-                            zone={activeZoneInfo.zone}
-                            definitions={transportDefinitions}
-                            onChange={(config) => handleTransportChange(activeZoneInfo.zone.id, config)}
-                            saving={saving}
-                            describe={describeTransport}
-                          />
-                        </div>
-                        <div className="zone-output-modal__footer">
-                          <button type="button" className="primary" onClick={closeZoneModal} disabled={saving}>
-                            Done
-                          </button>
-                        </div>
-                      </section>
-                    );
-                  })()}
-                </div>
-              </div>
-            </div>,
-          )}
-        {activeZoneInfo?.zone &&
-          activeZoneModal?.type === 'spotify' &&
-          renderModal(
-            <div className="zones-modal-backdrop" onClick={closeZoneModal} role="dialog" aria-modal="true">
-              <div className="zones-modal" onClick={(event) => event.stopPropagation()}>
-                <div className="zones-modal__body">
+        {activeZoneInfo?.zone && activeZoneModal?.type === 'output' && (
+          <Modal
+            open
+            onClose={() => closeZoneModal()}
+            backdropClassName="zones-modal-backdrop"
+            dialogClassName="zones-modal zones-modal--output"
+            ariaLabelledBy="zone-output-modal-title"
+            ariaDescribedBy="zone-output-modal-meta"
+            closeOnBackdrop
+            closeOnEscape
+            bodyClasses={['modal-open']}
+            scrollToTop
+            initialFocusRef={modalCloseRef}
+          >
+            <div className="zones-modal__body">
+              {(() => {
+                const activeTransport = getPrimaryTransport(activeZoneInfo.zone);
+                const activeLabel = activeTransport ? describeTransport(activeTransport) : 'No output';
+                const activeType =
+                  activeTransport && activeTransport.id
+                    ? activeTransport.id === 'googleCast' && (activeTransport as any)?.useSendspin
+                      ? 'Sendspin over Cast'
+                      : definitionMap.get(activeTransport.id)?.label ?? activeTransport.id
+                    : 'Offload only';
+                const hasWebPlayer = zoneHasWebPlayer(activeZoneInfo.zone);
+                return (
                   <section className="zone-detail-block">
-                    <div className="zone-detail-row">
-                      <p className="zone-section-title">Spotify Connect routing</p>
-                      <button type="button" className="zones-modal-close" onClick={closeZoneModal} aria-label="Close Spotify settings">
-                        ×
+                    <header className="zone-output-modal__header">
+                      <div className="zone-detail-row zone-output-modal__title-row">
+                        <div className="zone-output-modal__title-stack">
+                          <p className="zone-section-title" id="zone-output-modal-title">
+                            Output routing
+                          </p>
+                          <p className="zone-output-modal__meta" id="zone-output-modal-meta">
+                            Zone {activeZoneInfo.zone.name} · #{activeZoneInfo.zone.id} · {activeZoneInfo.groupLabel ?? 'AudioServer'}
+                          </p>
+                        </div>
+                        <button
+                          ref={modalCloseRef}
+                          type="button"
+                          className="zones-modal-close"
+                          onClick={closeZoneModal}
+                          aria-label="Close zone configuration"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </header>
+                    <div className="zone-output-modal__layout">
+                      <aside className="zone-output-modal__summary-card">
+                        <div className="zone-output-modal__summary-card__badge">Active</div>
+                        <p className="zone-output-modal__summary-card__title">{activeLabel}</p>
+                        <p className="zone-output-modal__summary-card__meta">{activeType}</p>
+                        <div className="zone-output-modal__summary-actions">
+                          {hasWebPlayer && (
+                            <button
+                              type="button"
+                              className="zone-output-modal__action"
+                              onClick={() =>
+                                window.open(
+                                  `/zoneplayer/?zone=${activeZoneInfo.zone.id}&autoconnect=1`,
+                                  '_blank',
+                                  'noopener,noreferrer',
+                                )
+                              }
+                            >
+                              Listen
+                            </button>
+                          )}
+                          {activeTransport && (
+                            <button
+                              type="button"
+                              className="zone-output-modal__action zone-output-modal__action--danger"
+                              onClick={async () => {
+                                const ok = await confirm({
+                                  title: 'Clear output?',
+                                  message: `Remove output routing for ${activeZoneInfo.zone.name}?`,
+                                  confirmLabel: 'Clear output',
+                                  cancelLabel: 'Cancel',
+                                  tone: 'danger',
+                                });
+                                if (ok) {
+                                  void handleTransportChange(activeZoneInfo.zone.id, null);
+                                }
+                              }}
+                            >
+                              Clear output
+                            </button>
+                          )}
+                        </div>
+                        <p className="zone-output-modal__summary-note">Changes apply instantly.</p>
+                      </aside>
+                      <ZoneOutputEditor
+                        zone={activeZoneInfo.zone}
+                        definitions={transportDefinitions}
+                        onChange={(config) => handleTransportChange(activeZoneInfo.zone.id, config)}
+                        saving={saving}
+                        describe={describeTransport}
+                      />
+                    </div>
+                    <div className="zone-output-modal__footer">
+                      <button type="button" className="primary" onClick={closeZoneModal} disabled={saving}>
+                        Done
                       </button>
                     </div>
-                    <div className="zone-detail-stack">
-                      <div className="zone-detail-explainer">
-                        <p className="zone-detail-text muted">
-                          Spotify does not expose direct stream URLs, so lox-audioserver needs a player instance to resolve the Spotify URI
-                          and decode the audio.
-                        </p>
-                        <ul className="zone-detail-list">
-                          <li>
-                            Default: lox-audioserver runs a built-in player per zone. It appears as a Spotify Connect device, so you can
-                            target the zone from Spotify apps, and audio routes through the zone output.
-                          </li>
-                          <li>
-                            Offload: play on an external Spotify Connect device. Loxone playback routes directly to that device and bypasses
-                            lox-audioserver processing, while state/control still syncs back.
-                          </li>
-                        </ul>
-                        <p className="zone-detail-text zone-detail-note">
-                          When input is disabled, lox-audioserver will still spin up the built-in player on demand, but it is not published
-                          as a Spotify Connect device.
-                        </p>
-                      </div>
-                    </div>
-                    <ZoneSpotifyOffloadSection
-                      zone={activeZoneInfo.zone}
-                      config={deriveZoneInputs(activeZoneInfo.zone).spotify ?? { enabled: true, publishName: activeZoneInfo.zone.name }}
-                      discovery={spotifyDiscovery[activeZoneInfo.zone.id]}
-                      saving={saving}
-                      onToggle={(enabled) => handleSpotifyOffloadToggle(activeZoneInfo.zone, enabled)}
-                      onDiscover={() => handleSpotifyDiscovery(activeZoneInfo.zone.id)}
-                      onApply={(device) => handleSpotifyDeviceApply(activeZoneInfo.zone, device)}
-                    />
                   </section>
+                );
+              })()}
+            </div>
+          </Modal>
+        )}
+        {activeZoneInfo?.zone && activeZoneModal?.type === 'spotify' && (
+          <Modal
+            open
+            onClose={() => closeZoneModal()}
+            backdropClassName="zones-modal-backdrop"
+            dialogClassName="zones-modal"
+            ariaLabelledBy="zone-spotify-modal-title"
+            closeOnBackdrop
+            closeOnEscape
+            bodyClasses={['modal-open']}
+            scrollToTop
+            initialFocusRef={modalCloseRef}
+          >
+            <div className="zones-modal__body">
+              <section className="zone-detail-block">
+                <div className="zone-detail-row">
+                  <p className="zone-section-title" id="zone-spotify-modal-title">
+                    Spotify Connect routing
+                  </p>
+                  <button
+                    ref={modalCloseRef}
+                    type="button"
+                    className="zones-modal-close"
+                    onClick={closeZoneModal}
+                    aria-label="Close Spotify settings"
+                  >
+                    ×
+                  </button>
                 </div>
-              </div>
-            </div>,
-          )}
+                <div className="zone-detail-stack">
+                  <div className="zone-detail-explainer">
+                    <p className="zone-detail-text muted">
+                      Spotify does not expose direct stream URLs, so lox-audioserver needs a player instance to resolve the Spotify URI and
+                      decode the audio.
+                    </p>
+                    <ul className="zone-detail-list">
+                      <li>
+                        Default: lox-audioserver runs a built-in player per zone. It appears as a Spotify Connect device, so you can target
+                        the zone from Spotify apps, and audio routes through the zone output.
+                      </li>
+                      <li>
+                        Offload: play on an external Spotify Connect device. Loxone playback routes directly to that device and bypasses
+                        lox-audioserver processing, while state/control still syncs back.
+                      </li>
+                    </ul>
+                    <p className="zone-detail-text zone-detail-note">
+                      When input is disabled, lox-audioserver will still spin up the built-in player on demand, but it is not published as
+                      a Spotify Connect device.
+                    </p>
+                  </div>
+                </div>
+                <ZoneSpotifyOffloadSection
+                  zone={activeZoneInfo.zone}
+                  config={
+                    deriveZoneInputs(activeZoneInfo.zone).spotify ?? { enabled: true, publishName: activeZoneInfo.zone.name }
+                  }
+                  discovery={spotifyDiscovery[activeZoneInfo.zone.id]}
+                  saving={saving}
+                  onToggle={(enabled) => handleSpotifyOffloadToggle(activeZoneInfo.zone, enabled)}
+                  onDiscover={() => handleSpotifyDiscovery(activeZoneInfo.zone.id)}
+                  onApply={(device) => handleSpotifyDeviceApply(activeZoneInfo.zone, device)}
+                />
+              </section>
+            </div>
+          </Modal>
+        )}
       </div>
     </div>
   );
@@ -2051,47 +2042,44 @@ function ZoneOutputEditor({
                   {discoveringAirplay ? 'Refreshing…' : 'Refresh list'}
                 </button>
               </div>
-              <div className="zone-output-device-grid">
+              <div className="zone-device-list list-dividers">
                 {airplayTiles.map((item, index) => {
                   const device = item.device;
                   if (!device) {
                     return (
-                      <div
+                      <Row
                         key={`airplay-active-${item.host || index}`}
-                        className="zone-output-device is-active"
-                      >
-                        <span className="zone-output-device__badge">Active</span>
-                        <span className="zone-output-device__name">{activeAirplayLabel}</span>
-                        <span className="zone-output-device__type">AirPlay</span>
-                      </div>
+                        className="zone-device-row is-active zone-device-row--static"
+                        title={<span className="row__name">{activeAirplayLabel}</span>}
+                        subtitle={<span className="row__subtle">AirPlay</span>}
+                        actions={<span className="zone-device-badge">Active</span>}
+                      />
                     );
                   }
                   const friendly = parseFriendlyName(device.name);
+                  const typeLabel = friendly.secondary || (device.protocol === 'airplay' ? 'AirPlay 2' : 'AirPlay');
                   return (
-                    <button
+                    <Row
                       key={device.id}
+                      as="button"
                       type="button"
-                      className={`zone-output-device${item.active ? ' is-active' : ''}`}
+                      className={`zone-device-row${item.active ? ' is-active' : ''}`}
                       onClick={() => applyAirplayDevice(device)}
                       disabled={saving}
-                    >
-                      {item.active && <span className="zone-output-device__badge">Active</span>}
-                      <span className="zone-output-device__name">{friendly.primary}</span>
-                      <span className="zone-output-device__type">
-                        {friendly.secondary || (device.protocol === 'airplay' ? 'AirPlay 2' : 'AirPlay')}
-                      </span>
-                    </button>
+                      title={<span className="row__name">{friendly.primary}</span>}
+                      subtitle={<span className="row__subtle">{typeLabel}</span>}
+                      actions={item.active ? <span className="zone-device-badge">Active</span> : null}
+                    />
                   );
                 })}
                 {(discoveringAirplay || (!airplayLoaded && airplayDeviceItems.length === 0)) &&
                   Array.from({ length: 3 }).map((_, idx) => (
-                    <div
+                    <Row
                       key={`airplay-placeholder-${idx}`}
-                      className={`zone-output-device zone-output-device--placeholder${discoveringAirplay ? ' zone-output-device--discovering' : ''}`}
-                    >
-                      <span className="zone-output-device__name">AirPlay device</span>
-                      <span className="zone-output-device__type">Discovering…</span>
-                    </div>
+                      className={`zone-device-row zone-device-row--placeholder${discoveringAirplay ? ' zone-device-row--discovering' : ''}`}
+                      title={<span className="row__name">AirPlay device</span>}
+                      subtitle={<span className="row__subtle">Discovering…</span>}
+                    />
                   ))}
               </div>
             </div>
@@ -2118,47 +2106,44 @@ function ZoneOutputEditor({
                   {discoveringCast ? 'Refreshing…' : 'Refresh list'}
                 </button>
               </div>
-              <div className="zone-output-device-grid">
+              <div className="zone-device-list list-dividers">
                 {castTiles.map((item, index) => {
                   const device = item.device;
                   if (!device) {
                     return (
-                      <div
+                      <Row
                         key={`cast-active-${item.host || index}`}
-                        className="zone-output-device is-active"
-                      >
-                        <span className="zone-output-device__badge">Active</span>
-                        <span className="zone-output-device__name">{activeCastLabel}</span>
-                        <span className="zone-output-device__type">Google Cast</span>
-                      </div>
+                        className="zone-device-row is-active zone-device-row--static"
+                        title={<span className="row__name">{activeCastLabel}</span>}
+                        subtitle={<span className="row__subtle">Google Cast</span>}
+                        actions={<span className="zone-device-badge">Active</span>}
+                      />
                     );
                   }
                   const friendly = parseFriendlyName(device.name);
+                  const typeLabel = friendly.secondary || tailLabel(device.manufacturer || device.model || 'Cast');
                   return (
-                    <button
+                    <Row
                       key={device.id}
+                      as="button"
                       type="button"
-                      className={`zone-output-device${item.active ? ' is-active' : ''}`}
+                      className={`zone-device-row${item.active ? ' is-active' : ''}`}
                       onClick={() => applyGoogleCastDevice(device)}
                       disabled={saving}
-                    >
-                      {item.active && <span className="zone-output-device__badge">Active</span>}
-                      <span className="zone-output-device__name">{friendly.primary}</span>
-                      <span className="zone-output-device__type">
-                        {friendly.secondary || tailLabel(device.manufacturer || device.model || 'Cast')}
-                      </span>
-                    </button>
+                      title={<span className="row__name">{friendly.primary}</span>}
+                      subtitle={<span className="row__subtle">{typeLabel}</span>}
+                      actions={item.active ? <span className="zone-device-badge">Active</span> : null}
+                    />
                   );
                 })}
                 {(discoveringCast || (!castLoaded && castDeviceItems.length === 0)) &&
                   Array.from({ length: 3 }).map((_, idx) => (
-                    <div
+                    <Row
                       key={`cast-placeholder-${idx}`}
-                      className={`zone-output-device zone-output-device--placeholder${discoveringCast ? ' zone-output-device--discovering' : ''}`}
-                    >
-                      <span className="zone-output-device__name">Cast device</span>
-                      <span className="zone-output-device__type">Discovering…</span>
-                    </div>
+                      className={`zone-device-row zone-device-row--placeholder${discoveringCast ? ' zone-device-row--discovering' : ''}`}
+                      title={<span className="row__name">Cast device</span>}
+                      subtitle={<span className="row__subtle">Discovering…</span>}
+                    />
                   ))}
               </div>
             </div>
@@ -2189,7 +2174,7 @@ function ZoneOutputEditor({
                     </label>
                     <button
                       type="button"
-                      className="button-compact"
+                      className="btn btn--primary btn--compact"
                       onClick={() => void applyGoogleCastManual()}
                       disabled={saving || !fieldValues.host?.trim()}
                     >
@@ -2225,47 +2210,44 @@ function ZoneOutputEditor({
                   {discoveringSonos ? 'Refreshing…' : 'Refresh list'}
                 </button>
               </div>
-              <div className="zone-output-device-grid">
+              <div className="zone-device-list list-dividers">
                 {sonosTiles.map((item, index) => {
                   const device = item.device;
                   if (!device) {
                     return (
-                      <div
+                      <Row
                         key={`sonos-active-${item.host || index}`}
-                        className="zone-output-device is-active"
-                      >
-                        <span className="zone-output-device__badge">Active</span>
-                        <span className="zone-output-device__name">{activeSonosLabel}</span>
-                        <span className="zone-output-device__type">Sonos</span>
-                      </div>
+                        className="zone-device-row is-active zone-device-row--static"
+                        title={<span className="row__name">{activeSonosLabel}</span>}
+                        subtitle={<span className="row__subtle">Sonos</span>}
+                        actions={<span className="zone-device-badge">Active</span>}
+                      />
                     );
                   }
                   const friendly = parseFriendlyName(device.name || device.roomName || device.host);
+                  const typeLabel = friendly.secondary || (device.householdId ? `Sonos ${device.householdId}` : 'Sonos');
                   return (
-                    <button
+                    <Row
                       key={device.id}
+                      as="button"
                       type="button"
-                      className={`zone-output-device${item.active ? ' is-active' : ''}`}
+                      className={`zone-device-row${item.active ? ' is-active' : ''}`}
                       onClick={() => applySonosDevice(device)}
                       disabled={saving}
-                    >
-                      {item.active && <span className="zone-output-device__badge">Active</span>}
-                      <span className="zone-output-device__name">{friendly.primary}</span>
-                      <span className="zone-output-device__type">
-                        {friendly.secondary || (device.householdId ? `Sonos ${device.householdId}` : 'Sonos')}
-                      </span>
-                    </button>
+                      title={<span className="row__name">{friendly.primary}</span>}
+                      subtitle={<span className="row__subtle">{typeLabel}</span>}
+                      actions={item.active ? <span className="zone-device-badge">Active</span> : null}
+                    />
                   );
                 })}
                 {(discoveringSonos || (!sonosLoaded && sonosDeviceItems.length === 0)) &&
                   Array.from({ length: 3 }).map((_, idx) => (
-                    <div
+                    <Row
                       key={`sonos-placeholder-${idx}`}
-                      className={`zone-output-device zone-output-device--placeholder${discoveringSonos ? ' zone-output-device--discovering' : ''}`}
-                    >
-                      <span className="zone-output-device__name">Sonos device</span>
-                      <span className="zone-output-device__type">Discovering…</span>
-                    </div>
+                      className={`zone-device-row zone-device-row--placeholder${discoveringSonos ? ' zone-device-row--discovering' : ''}`}
+                      title={<span className="row__name">Sonos device</span>}
+                      subtitle={<span className="row__subtle">Discovering…</span>}
+                    />
                   ))}
               </div>
             </div>
@@ -2292,45 +2274,45 @@ function ZoneOutputEditor({
                   {discoveringSendspin ? 'Refreshing…' : 'Refresh list'}
                 </button>
               </div>
-              <div className="zone-output-device-grid">
+              <div className="zone-device-list list-dividers">
                 {sendspinTiles.map((item, index) => {
                   const client = item.device;
                   if (!client) {
                     return (
-                      <div
+                      <Row
                         key={`sendspin-active-${item.host || index}`}
-                        className="zone-output-device is-active"
-                      >
-                        <span className="zone-output-device__badge">Active</span>
-                        <span className="zone-output-device__name">{activeSendspinLabel}</span>
-                        <span className="zone-output-device__type">Sendspin</span>
-                      </div>
+                        className="zone-device-row is-active zone-device-row--static"
+                        title={<span className="row__name">{activeSendspinLabel}</span>}
+                        subtitle={<span className="row__subtle">Sendspin</span>}
+                        actions={<span className="zone-device-badge">Active</span>}
+                      />
                     );
                   }
                   const friendly = parseFriendlyName(client.name || client.clientId);
                   return (
-                    <button
+                    <Row
                       key={client.id}
+                      as="button"
                       type="button"
-                      className={`zone-output-device${item.active ? ' is-active' : ''}`}
+                      className={`zone-device-row${item.active ? ' is-active' : ''}`}
                       onClick={() => applySendspinClient(client)}
                       disabled={saving}
-                    >
-                      {item.active && <span className="zone-output-device__badge">Active</span>}
-                      <span className="zone-output-device__name">{friendly.primary}</span>
-                      <span className="zone-output-device__type">{friendly.secondary || 'Sendspin'}</span>
-                    </button>
+                      title={<span className="row__name">{friendly.primary}</span>}
+                      subtitle={<span className="row__subtle">{friendly.secondary || 'Sendspin'}</span>}
+                      actions={item.active ? <span className="zone-device-badge">Active</span> : null}
+                    />
                   );
                 })}
                 {activeSendspinCastHost &&
                   !castDeviceItems.some(
                     (device) => (device.address || device.host) === activeSendspinCastHost,
                   ) && (
-                    <div className="zone-output-device is-active">
-                      <span className="zone-output-device__badge">Active</span>
-                      <span className="zone-output-device__name">{activeSendspinCastLabel}</span>
-                      <span className="zone-output-device__type">Cast (Sendspin)</span>
-                    </div>
+                    <Row
+                      className="zone-device-row is-active zone-device-row--static"
+                      title={<span className="row__name">{activeSendspinCastLabel}</span>}
+                      subtitle={<span className="row__subtle">Cast (Sendspin)</span>}
+                      actions={<span className="zone-device-badge">Active</span>}
+                    />
                   )}
                 {castDeviceItems.map((device) => {
                   const friendly = parseFriendlyName(device.name);
@@ -2338,17 +2320,17 @@ function ZoneOutputEditor({
                     activeSendspinCastHost &&
                     (device.address || device.host) === activeSendspinCastHost;
                   return (
-                    <button
+                    <Row
                       key={`sendspin-cast-${device.id}`}
+                      as="button"
                       type="button"
-                      className={`zone-output-device${isActive ? ' is-active' : ''}`}
+                      className={`zone-device-row${isActive ? ' is-active' : ''}`}
                       onClick={() => applySendspinCastDevice(device)}
                       disabled={saving}
-                    >
-                      {isActive && <span className="zone-output-device__badge">Active</span>}
-                      <span className="zone-output-device__name">{friendly.primary}</span>
-                      <span className="zone-output-device__type">Cast (Sendspin)</span>
-                    </button>
+                      title={<span className="row__name">{friendly.primary}</span>}
+                      subtitle={<span className="row__subtle">Cast (Sendspin)</span>}
+                      actions={isActive ? <span className="zone-device-badge">Active</span> : null}
+                    />
                   );
                 })}
                 {(discoveringSendspin ||
@@ -2357,15 +2339,16 @@ function ZoneOutputEditor({
                     castDeviceItems.length === 0 &&
                     !activeSendspinCastHost)) &&
                   Array.from({ length: 3 }).map((_, idx) => (
-                    <div
+                    <Row
                       key={`sendspin-placeholder-${idx}`}
-                      className={`zone-output-device zone-output-device--placeholder${discoveringSendspin ? ' zone-output-device--discovering' : ''}`}
-                    >
-                      <span className="zone-output-device__name">Sendspin client</span>
-                      <span className="zone-output-device__type">
-                        {discoveringSendspin ? 'Discovering…' : 'No clients found'}
-                      </span>
-                    </div>
+                      className={`zone-device-row zone-device-row--placeholder${discoveringSendspin ? ' zone-device-row--discovering' : ''}`}
+                      title={<span className="row__name">Sendspin client</span>}
+                      subtitle={
+                        <span className="row__subtle">
+                          {discoveringSendspin ? 'Discovering…' : 'No clients found'}
+                        </span>
+                      }
+                    />
                   ))}
               </div>
             </div>
@@ -2392,52 +2375,48 @@ function ZoneOutputEditor({
                   {discoveringSqueezelite ? 'Refreshing…' : 'Refresh list'}
                 </button>
               </div>
-              <div className="zone-output-device-grid">
+              <div className="zone-device-list list-dividers">
                 {squeezeliteTiles.map((item, index) => {
                   const client = item.device;
                   if (!client) {
                     return (
-                      <div
+                      <Row
                         key={`squeezelite-active-${item.host || index}`}
-                        className="zone-output-device is-active"
-                      >
-                        <span className="zone-output-device__badge">Active</span>
-                        <span className="zone-output-device__name">
-                          {activeSqueezeliteLabel || 'Squeezelite player'}
-                        </span>
-                        <span className="zone-output-device__type">Squeezelite</span>
-                      </div>
+                        className="zone-device-row is-active zone-device-row--static"
+                        title={<span className="row__name">{activeSqueezeliteLabel || 'Squeezelite player'}</span>}
+                        subtitle={<span className="row__subtle">Squeezelite</span>}
+                        actions={<span className="zone-device-badge">Active</span>}
+                      />
                     );
                   }
                   const friendly = parseFriendlyName(client.name || client.playerId);
                   return (
-                    <button
+                    <Row
                       key={client.playerId}
+                      as="button"
                       type="button"
-                      className={`zone-output-device${item.active ? ' is-active' : ''}`}
+                      className={`zone-device-row${item.active ? ' is-active' : ''}`}
                       onClick={() => applySqueezeliteClient(client)}
                       disabled={saving}
-                    >
-                      {item.active && <span className="zone-output-device__badge">Active</span>}
-                      <span className="zone-output-device__name">{friendly.primary}</span>
-                      <span className="zone-output-device__type">
-                        {friendly.secondary || formatSqueezeliteMeta(client)}
-                      </span>
-                    </button>
+                      title={<span className="row__name">{friendly.primary}</span>}
+                      subtitle={<span className="row__subtle">{friendly.secondary || formatSqueezeliteMeta(client)}</span>}
+                      actions={item.active ? <span className="zone-device-badge">Active</span> : null}
+                    />
                   );
                 })}
                 {(discoveringSqueezelite ||
                   (!squeezeliteLoaded && squeezeliteDeviceItems.length === 0)) &&
                   Array.from({ length: 3 }).map((_, idx) => (
-                    <div
+                    <Row
                       key={`squeezelite-placeholder-${idx}`}
-                      className={`zone-output-device zone-output-device--placeholder${discoveringSqueezelite ? ' zone-output-device--discovering' : ''}`}
-                    >
-                      <span className="zone-output-device__name">Squeezelite player</span>
-                      <span className="zone-output-device__type">
-                        {discoveringSqueezelite ? 'Discovering…' : 'No players connected'}
-                      </span>
-                    </div>
+                      className={`zone-device-row zone-device-row--placeholder${discoveringSqueezelite ? ' zone-device-row--discovering' : ''}`}
+                      title={<span className="row__name">Squeezelite player</span>}
+                      subtitle={
+                        <span className="row__subtle">
+                          {discoveringSqueezelite ? 'Discovering…' : 'No players connected'}
+                        </span>
+                      }
+                    />
                   ))}
               </div>
             </div>
@@ -2464,35 +2443,36 @@ function ZoneOutputEditor({
                   {discoveringSnapcast ? 'Refreshing…' : 'Refresh list'}
                 </button>
               </div>
-              <div className="zone-output-device-grid zone-output-device-grid--snapcast">
+              <div className="zone-device-list list-dividers">
                 {snapcastDeviceItems.map((client, index) => {
                   const label = client.clientId || client.id || `client-${index}`;
                   const active = activeSnapcastIds.includes(label);
+                  const typeLabel = client.streamId ? `Stream: ${client.streamId}` : 'Snapcast';
                   return (
-                    <button
+                    <Row
                       key={`snapcast-${label}-${index}`}
+                      as="button"
                       type="button"
-                      className={`zone-output-device zone-output-device--snapcast${active ? ' is-active' : ''}`}
+                      className={`zone-device-row${active ? ' is-active' : ''}`}
                       onClick={() => applySnapcastClient(label)}
                       disabled={saving}
-                    >
-                      {active && <span className="zone-output-device__badge">Active</span>}
-                      <span className="zone-output-device__name">{label || 'Unknown client'}</span>
-                      <span className="zone-output-device__type">
-                        {client.streamId ? `Stream: ${client.streamId}` : 'Snapcast'}
-                      </span>
-                    </button>
+                      aria-pressed={active}
+                      title={<span className="row__name">{label || 'Unknown client'}</span>}
+                      subtitle={<span className="row__subtle">{typeLabel}</span>}
+                      actions={active ? <span className="zone-device-badge">Active</span> : null}
+                    />
                   );
                 })}
                 {activeSnapcastCastHost &&
                   !castDeviceItems.some(
                     (device) => (device.address || device.host) === activeSnapcastCastHost,
                   ) && (
-                    <div className="zone-output-device is-active">
-                      <span className="zone-output-device__badge">Active</span>
-                      <span className="zone-output-device__name">{activeSnapcastCastLabel}</span>
-                      <span className="zone-output-device__type">Cast (Snapcast)</span>
-                    </div>
+                    <Row
+                      className="zone-device-row is-active zone-device-row--static"
+                      title={<span className="row__name">{activeSnapcastCastLabel}</span>}
+                      subtitle={<span className="row__subtle">Cast (Snapcast)</span>}
+                      actions={<span className="zone-device-badge">Active</span>}
+                    />
                   )}
                 {castDeviceItems.map((device) => {
                   const friendly = parseFriendlyName(device.name);
@@ -2500,17 +2480,17 @@ function ZoneOutputEditor({
                     activeSnapcastCastHost &&
                     (device.address || device.host) === activeSnapcastCastHost;
                   return (
-                    <button
+                    <Row
                       key={`snapcast-cast-${device.id}`}
+                      as="button"
                       type="button"
-                      className={`zone-output-device${isActive ? ' is-active' : ''}`}
+                      className={`zone-device-row${isActive ? ' is-active' : ''}`}
                       onClick={() => applySnapcastCastDevice(device)}
                       disabled={saving}
-                    >
-                      {isActive && <span className="zone-output-device__badge">Active</span>}
-                      <span className="zone-output-device__name">{friendly.primary}</span>
-                      <span className="zone-output-device__type">Cast (Snapcast)</span>
-                    </button>
+                      title={<span className="row__name">{friendly.primary}</span>}
+                      subtitle={<span className="row__subtle">Cast (Snapcast)</span>}
+                      actions={isActive ? <span className="zone-device-badge">Active</span> : null}
+                    />
                   );
                 })}
                 {(discoveringSnapcast ||
@@ -2519,15 +2499,16 @@ function ZoneOutputEditor({
                     castDeviceItems.length === 0 &&
                     !activeSnapcastCastHost)) &&
                   Array.from({ length: 2 }).map((_, idx) => (
-                    <div
+                    <Row
                       key={`snapcast-placeholder-${idx}`}
-                      className={`zone-output-device zone-output-device--placeholder${discoveringSnapcast ? ' zone-output-device--discovering' : ''}`}
-                    >
-                      <span className="zone-output-device__name">Snapclient</span>
-                      <span className="zone-output-device__type">
-                        {discoveringSnapcast ? 'Discovering…' : 'No clients connected'}
-                      </span>
-                    </div>
+                      className={`zone-device-row zone-device-row--placeholder${discoveringSnapcast ? ' zone-device-row--discovering' : ''}`}
+                      title={<span className="row__name">Snapclient</span>}
+                      subtitle={
+                        <span className="row__subtle">
+                          {discoveringSnapcast ? 'Discovering…' : 'No clients connected'}
+                        </span>
+                      }
+                    />
                   ))}
               </div>
             </div>
@@ -2583,23 +2564,26 @@ function ZoneSpotifyOffloadSection({
         <>
           {discovery?.error && <p className="zone-spotify-error">{discovery.error}</p>}
           {discovery?.devices && discovery.devices.length > 0 && (
-            <div className="zone-spotify-device-grid">
-              {discovery.devices.map((device) => (
-                <button
-                  key={device.deviceId ?? device.id}
-                  type="button"
-                  className={`zone-spotify-device${device.deviceId === selectedDeviceId ? ' zone-spotify-device--selected' : ''}`}
-                  onClick={() => onApply(device)}
-                  disabled={saving}
-                >
-                  <span className="zone-spotify-device__name">{device.name ?? device.deviceId ?? 'Device'}</span>
-                  <span className="zone-spotify-device__meta">
-                    {device.accountLabel
-                      ? `${device.accountLabel} • ${device.deviceId ?? device.id ?? 'id'}`
-                      : `ID: ${device.deviceId ?? device.id ?? 'n/a'}`}
-                  </span>
-                </button>
-              ))}
+            <div className="zone-device-list list-dividers">
+              {discovery.devices.map((device) => {
+                const isSelected = device.deviceId === selectedDeviceId;
+                const meta = device.accountLabel
+                  ? `${device.accountLabel} · ${device.deviceId ?? device.id ?? 'id'}`
+                  : `ID: ${device.deviceId ?? device.id ?? 'n/a'}`;
+                return (
+                  <Row
+                    key={device.deviceId ?? device.id}
+                    as="button"
+                    type="button"
+                    className={`zone-device-row${isSelected ? ' is-active' : ''}`}
+                    onClick={() => onApply(device)}
+                    disabled={saving}
+                    title={<span className="row__name">{device.name ?? device.deviceId ?? 'Device'}</span>}
+                    subtitle={<span className="row__subtle">{meta}</span>}
+                    actions={isSelected ? <span className="zone-device-badge">Selected</span> : null}
+                  />
+                );
+              })}
             </div>
           )}
           <div className="zone-spotify-offload__actions">

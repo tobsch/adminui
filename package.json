@@ -1,12 +1,14 @@
 {
   "name": "admin-ui",
   "private": true,
-  "version": "4.1.4",
+  "version": "4.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "audit:ui": "bash scripts/audit-ui.sh report",
+    "audit:ui:strict": "bash scripts/audit-ui.sh strict"
   },
   "dependencies": {
     "react": "^18.2.0",

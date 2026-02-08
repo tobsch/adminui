@@ -9,6 +9,7 @@ import AudioView from './features/AudioView';
 import LogsView from './features/LogsView';
 import { GlobalAlertProvider } from './components/GlobalAlert';
 import ApiBaseModal from './components/ApiBaseModal';
+import { ConfirmProvider } from './components/ConfirmDialog';
 import { addApiHost, buildApiBase, DEFAULT_API_BASE, formatApiBaseForInput, setApiBase } from './config/apiConfig';
 import { fetchStatus } from './services/statusApi';
 import type { StatusResponse } from './types/api';
@@ -34,6 +35,7 @@ export function App(): JSX.Element {
   const [apiError, setApiError] = React.useState<string | null>(null);
   const [apiSaving, setApiSaving] = React.useState(false);
   const [apiStatus, setApiStatus] = React.useState<StatusResponse | null>(null);
+  const [headerScrolled, setHeaderScrolled] = React.useState(false);
 
   const checkApiStatus = React.useCallback(async (): Promise<StatusResponse | null> => {
     const controller = new AbortController();
@@ -111,6 +113,14 @@ export function App(): JSX.Element {
   }, [tab]);
 
   React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onScroll = () => setHeaderScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  React.useEffect(() => {
     if (!apiModalOpen) return;
     if (apiStatus?.paired !== false) return;
     let cancelled = false;
@@ -125,11 +135,6 @@ export function App(): JSX.Element {
       window.clearInterval(interval);
     };
   }, [apiModalOpen, apiStatus?.paired, checkApiStatus]);
-
-  React.useEffect(() => {
-    if (typeof document === 'undefined') return;
-    document.body.classList.toggle('wizard-open', apiModalOpen);
-  }, [apiModalOpen]);
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -160,56 +165,58 @@ export function App(): JSX.Element {
 
   return (
     <GlobalAlertProvider>
-      <header className="hero">
-        <Hero />
-        <Tabs active={tab} tabs={TAB_ORDER} onChange={handleTabChange} />
-      </header>
+      <ConfirmProvider>
+        <header className={`hero${headerScrolled ? ' is-scrolled' : ''}`}>
+          <Hero />
+          <Tabs active={tab} tabs={TAB_ORDER} onChange={handleTabChange} />
+        </header>
 
-      <main id="app">
-        <div className="tab-shell">
-          <div
-            className={`tab-shell__inner ${tabPulse ? 'tab-shell__inner--pulse-a' : 'tab-shell__inner--pulse-b'}`}
-          >
-            {content}
+        <main id="app">
+          <div className="tab-shell">
+            <div
+              className={`tab-shell__inner ${tabPulse ? 'tab-shell__inner--pulse-a' : 'tab-shell__inner--pulse-b'}`}
+            >
+              {content}
+            </div>
           </div>
-        </div>
-      </main>
-      <div className="app-version">Admin UI v{__APP_VERSION__}</div>
-      <ApiBaseModal
-        open={apiModalOpen}
-        value={apiInput}
-        error={apiError}
-        saving={apiSaving}
-        status={apiStatus}
-        onChange={setApiInput}
-        onSubmit={async () => {
-          setApiError(null);
-          const next = buildApiBase(apiInput);
-          if (!next) {
-            setApiError('Please enter a valid IP or hostname.');
-            return;
-          }
-          setApiSaving(true);
-          setApiBase(next);
-          const status = await checkApiStatus();
-          if (!status) {
-            setApiError('Unable to reach AudioServer at that address.');
-          } else if (status.paired === false) {
-            setApiModalOpen(true);
+        </main>
+        <div className="app-version">Admin UI v{__APP_VERSION__}</div>
+        <ApiBaseModal
+          open={apiModalOpen}
+          value={apiInput}
+          error={apiError}
+          saving={apiSaving}
+          status={apiStatus}
+          onChange={setApiInput}
+          onSubmit={async () => {
             setApiError(null);
-          } else {
-            const host = formatApiBaseForInput(next);
-            if (host) {
-              addApiHost(host);
+            const next = buildApiBase(apiInput);
+            if (!next) {
+              setApiError('Please enter a valid IP or hostname.');
+              return;
             }
-            setApiModalOpen(false);
-            setApiError(null);
-            window.location.reload();
-          }
-          setApiSaving(false);
-        }}
-        onContinue={() => setApiModalOpen(false)}
-      />
+            setApiSaving(true);
+            setApiBase(next);
+            const status = await checkApiStatus();
+            if (!status) {
+              setApiError('Unable to reach AudioServer at that address.');
+            } else if (status.paired === false) {
+              setApiModalOpen(true);
+              setApiError(null);
+            } else {
+              const host = formatApiBaseForInput(next);
+              if (host) {
+                addApiHost(host);
+              }
+              setApiModalOpen(false);
+              setApiError(null);
+              window.location.reload();
+            }
+            setApiSaving(false);
+          }}
+          onContinue={() => setApiModalOpen(false)}
+        />
+      </ConfirmProvider>
     </GlobalAlertProvider>
   );
 }

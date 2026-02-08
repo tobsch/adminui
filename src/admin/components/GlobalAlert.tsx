@@ -1,10 +1,18 @@
 import React from 'react';
 import './GlobalAlert.css';
 
-type AlertPayload = { type: 'success' | 'error'; message: string } | null;
+export type AlertTone = 'success' | 'error' | 'warn' | 'info';
+
+type AlertPayload =
+  | {
+      tone: AlertTone;
+      title?: string;
+      message: string;
+    }
+  | null;
 
 type GlobalAlertContextValue = {
-  push: (alert: { type: 'success' | 'error'; message: string }) => void;
+  push: (alert: { tone?: AlertTone; type?: 'success' | 'error'; title?: string; message: string }) => void;
 };
 
 const GlobalAlertContext = React.createContext<GlobalAlertContextValue | null>(null);
@@ -15,7 +23,7 @@ export function GlobalAlertProvider({ children }: { children: React.ReactNode })
   const timerRef = React.useRef<number | null>(null);
   const hideTimerRef = React.useRef<number | null>(null);
 
-  const push = React.useCallback((payload: { type: 'success' | 'error'; message: string }) => {
+  const push = React.useCallback((payload: { tone?: AlertTone; type?: 'success' | 'error'; title?: string; message: string }) => {
     if (timerRef.current) {
       window.clearTimeout(timerRef.current);
     }
@@ -23,7 +31,8 @@ export function GlobalAlertProvider({ children }: { children: React.ReactNode })
       window.clearTimeout(hideTimerRef.current);
     }
     setHiding(false);
-    setAlert(payload);
+    const tone = payload.tone ?? payload.type ?? 'info';
+    setAlert({ tone, title: payload.title, message: payload.message });
     timerRef.current = window.setTimeout(() => {
       setHiding(true);
       hideTimerRef.current = window.setTimeout(() => {
@@ -52,10 +61,28 @@ export function GlobalAlertProvider({ children }: { children: React.ReactNode })
       <div className="global-alert-layer" aria-live="polite" aria-atomic="true">
         {alert && (
           <div
-            className={`global-alert global-alert--${alert.type} ${hiding ? 'is-hiding' : ''}`}
-            role={alert.type === 'error' ? 'alert' : 'status'}
+            className={`global-alert global-alert--${alert.tone} ${hiding ? 'is-hiding' : ''}`}
+            role={alert.tone === 'error' ? 'alert' : 'status'}
           >
-            <span>{alert.message}</span>
+            <div className="global-alert__content">
+              {alert.title ? <div className="global-alert__title">{alert.title}</div> : null}
+              <div className="global-alert__message">{alert.message}</div>
+            </div>
+            <button
+              type="button"
+              className="global-alert__dismiss"
+              aria-label="Dismiss notification"
+              onClick={() => {
+                if (timerRef.current) window.clearTimeout(timerRef.current);
+                if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+                setAlert(null);
+                setHiding(false);
+                timerRef.current = null;
+                hideTimerRef.current = null;
+              }}
+            >
+              ×
+            </button>
           </div>
         )}
       </div>

@@ -1,4 +1,5 @@
 import React from 'react';
+import SearchInput from '../../components/SearchInput';
 
 type AudioFilter = 'all' | 'active' | 'issues';
 type AudioDensity = 'overview' | 'detailed';
@@ -29,53 +30,52 @@ export default function AudioToolbar({
   issueCount,
 }: AudioToolbarProps): JSX.Element {
   return (
-    <div className="audio-toolbar">
+    <div className="audio-toolbar toolbar">
       <div className="audio-toolbar__search">
-        <input
-          type="search"
+        <SearchInput
           value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
+          onChange={onQueryChange}
           placeholder="Search zones, sources, or track info"
-          aria-label="Search audio sessions"
+          ariaLabel="Search audio sessions"
         />
       </div>
       <div className="audio-toolbar__filters" role="group" aria-label="Session filters">
         <button
           type="button"
-          className={`audio-filter ${filter === 'all' ? 'is-active' : ''}`}
+          className={`chip chip--sm ${filter === 'all' ? 'is-active' : ''}`}
           onClick={() => onFilterChange('all')}
         >
           All
-          <span className="audio-filter__count">{totalCount}</span>
+          <span className="chip__count">{totalCount}</span>
         </button>
         <button
           type="button"
-          className={`audio-filter ${filter === 'active' ? 'is-active' : ''}`}
+          className={`chip chip--sm ${filter === 'active' ? 'is-active' : ''}`}
           onClick={() => onFilterChange('active')}
         >
           Active
-          <span className="audio-filter__count">{activeCount}</span>
+          <span className="chip__count">{activeCount}</span>
         </button>
         <button
           type="button"
-          className={`audio-filter ${filter === 'issues' ? 'is-active' : ''}`}
+          className={`chip chip--sm ${filter === 'issues' ? 'is-active' : ''}`}
           onClick={() => onFilterChange('issues')}
         >
           Issues
-          <span className="audio-filter__count">{issueCount}</span>
+          <span className="chip__count">{issueCount}</span>
         </button>
       </div>
       <div className="audio-toolbar__filters" role="group" aria-label="Detail level">
         <button
           type="button"
-          className={`audio-filter ${density === 'overview' ? 'is-active' : ''}`}
+          className={`chip chip--sm ${density === 'overview' ? 'is-active' : ''}`}
           onClick={() => onDensityChange('overview')}
         >
           Overview
         </button>
         <button
           type="button"
-          className={`audio-filter ${density === 'detailed' ? 'is-active' : ''}`}
+          className={`chip chip--sm ${density === 'detailed' ? 'is-active' : ''}`}
           onClick={() => onDensityChange('detailed')}
         >
           Detailed

@@ -2,6 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import './ContentView.css';
 import { getConfig } from '../services/setupApi';
+import { API_BASE } from '../config/apiConfig';
 import {
   updateContentConfig,
   fetchLibraryStatus,
@@ -32,11 +33,15 @@ import type {
 import { fetchAlertFiles, revertAlertFile as revertAlertFileApi, uploadAlertFile } from '../services/alertsApi';
 import type { AlertFile } from '../services/alertsApi';
 import { useGlobalAlert } from '../components/GlobalAlert';
+import { useConfirm } from '../components/ConfirmDialog';
+import InlineState from '../components/InlineState';
+import Row from '../components/Row';
 import { discoverSendspinSources, type SendspinClient } from '../services/transportsApi';
 import type { RootConfig } from '../types/config';
 import ContentHero from './content/ContentHero';
 import ContentFilterBar from './content/ContentFilterBar';
 import type { ContentFilterKey } from './content/types';
+import Modal from '../components/Modal';
 
 type ContentConfigResponse = {
   config?: RootConfig;
@@ -241,7 +246,7 @@ function formatLineInState(state?: string | null): string | null {
 
 async function fetchLineInBridgeStatus(inputId: string): Promise<LineInBridgeStatus | null> {
   try {
-    const res = await fetch(`/api/linein/${encodeURIComponent(inputId)}/bridge-status`);
+    const res = await fetch(`${API_BASE}/linein/${encodeURIComponent(inputId)}/bridge-status`);
     if (!res.ok) {
       return null;
     }
@@ -252,7 +257,7 @@ async function fetchLineInBridgeStatus(inputId: string): Promise<LineInBridgeSta
 }
 
 async function fetchLineInBridges(signal?: AbortSignal): Promise<LineInBridgeSummary[]> {
-  const res = await fetch('/api/linein/bridges', { signal });
+  const res = await fetch(`${API_BASE}/linein/bridges`, { signal });
   if (!res.ok) {
     throw new Error('Failed to load line-in bridges.');
   }
@@ -261,7 +266,7 @@ async function fetchLineInBridges(signal?: AbortSignal): Promise<LineInBridgeSum
 }
 
 async function deleteLineInBridge(bridgeId: string): Promise<void> {
-  const res = await fetch(`/api/linein/bridges/${encodeURIComponent(bridgeId)}`, {
+  const res = await fetch(`${API_BASE}/linein/bridges/${encodeURIComponent(bridgeId)}`, {
     method: 'DELETE',
   });
   if (res.status === 409) {
@@ -958,6 +963,7 @@ export default function ContentView(): JSX.Element {
   const [storageModalOpen, setStorageModalOpen] = React.useState(false);
   const [lineInInputs, setLineInInputs] = React.useState<LineInInputConfig[]>([]);
   const [lineInModalOpen, setLineInModalOpen] = React.useState(false);
+  const lineInNameInputRef = React.useRef<HTMLInputElement | null>(null);
   const [lineInSubmitting, setLineInSubmitting] = React.useState(false);
   const [lineInEditingId, setLineInEditingId] = React.useState<string | null>(null);
   const [lineInForm, setLineInForm] = React.useState<LineInFormState>(() => createEmptyLineInForm());
@@ -994,6 +1000,7 @@ export default function ContentView(): JSX.Element {
   });
   const spotifyAccountBaselineRef = React.useRef(0);
   const { push: pushAlert } = useGlobalAlert();
+  const { confirm } = useConfirm();
   const modalOpen = customRadioModalOpen || bridgeModalOpen || storageModalOpen || lineInModalOpen;
   const libraryCoverSlots = 6;
   const shareCoverSlots = 6;
@@ -1003,16 +1010,8 @@ export default function ContentView(): JSX.Element {
     window.localStorage.setItem('admin-content-filter', contentFilter);
   }, [contentFilter]);
 
-  const renderModal = React.useCallback(
-    (node: React.ReactNode): React.ReactPortal | null => {
-      if (typeof document === 'undefined') return null;
-      return createPortal(node, document.body);
-    },
-    [],
-  );
-
-  const radioDirty = radioUsername !== initialRadioUsername;
-  const spotifyDirty = spotifyClientId !== initialSpotifyClientId;
+  const radioDirty = radioUsername.trim() !== initialRadioUsername.trim();
+  const spotifyDirty = spotifyClientId.trim() !== initialSpotifyClientId.trim();
   const storageFormValid = React.useMemo(() => {
     return (
       storageForm.name.trim().length > 0 &&
@@ -1125,12 +1124,13 @@ export default function ContentView(): JSX.Element {
     [],
   );
 
-  React.useEffect(() => {
-    let cancelled = false;
-    async function load(): Promise<void> {
+  const refreshContent = React.useCallback(
+    async (signal?: AbortSignal): Promise<void> => {
+      setLoading(true);
+      setError(null);
       try {
         const cfg = (await getConfig()) as ContentConfigResponse;
-        if (cancelled) return;
+        if (signal?.aborted) return;
         const content = cfg.config?.content ?? {};
         const lineIn = cfg.config?.inputs?.lineIn?.inputs ?? [];
         const currentRadio = content.radio?.tuneInUsername ?? '';
@@ -1151,18 +1151,20 @@ export default function ContentView(): JSX.Element {
           void validateTuneIn(currentRadio);
         }
       } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load content configuration');
-        }
+        if (signal?.aborted) return;
+        setError(err instanceof Error ? err.message : 'Failed to load content configuration');
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!signal?.aborted) setLoading(false);
       }
-    }
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [validateTuneIn]);
+    },
+    [setRadioState, setSpotifyState, validateTuneIn],
+  );
+
+  React.useEffect(() => {
+    const controller = new AbortController();
+    void refreshContent(controller.signal);
+    return () => controller.abort();
+  }, [refreshContent]);
 
   const refreshSpotifyAccounts = React.useCallback(async (): Promise<number | null> => {
     try {
@@ -1274,22 +1276,6 @@ export default function ContentView(): JSX.Element {
     storageFeedback,
   ]);
 
-  React.useEffect(() => {
-    if (typeof document === 'undefined') return undefined;
-    const className = 'modal-open';
-    if (modalOpen) {
-      document.body.classList.add(className);
-      if (typeof window !== 'undefined') {
-        window.scrollTo({ top: 0, behavior: 'auto' });
-      }
-    } else {
-      document.body.classList.remove(className);
-    }
-    return () => {
-      document.body.classList.remove(className);
-    };
-  }, [modalOpen]);
-
   const refreshLibraryCovers = React.useCallback(async (withLoading = false): Promise<void> => {
     if (withLoading) {
       setLibraryCoversLoading(true);
@@ -1327,8 +1313,14 @@ export default function ContentView(): JSX.Element {
   const handleDeleteLibraryStorage = React.useCallback(
     async (storageId: string): Promise<void> => {
       if (!storageId || deletingStorageId) return;
-      const confirmDelete = window.confirm('Remove this library share?');
-      if (!confirmDelete) return;
+      const ok = await confirm({
+        title: 'Remove library share?',
+        message: 'This will remove the network share from the AudioServer library configuration.',
+        confirmLabel: 'Remove',
+        cancelLabel: 'Cancel',
+        tone: 'danger',
+      });
+      if (!ok) return;
       setDeletingStorageId(storageId);
       try {
         await deleteLibraryStorage(storageId);
@@ -1343,7 +1335,7 @@ export default function ContentView(): JSX.Element {
         setDeletingStorageId(null);
       }
     },
-    [deletingStorageId, pushAlert, refreshLibraryStorages],
+    [confirm, deletingStorageId, pushAlert, refreshLibraryStorages],
   );
 
   React.useEffect(() => {
@@ -1638,6 +1630,25 @@ export default function ContentView(): JSX.Element {
       setSpotifyState({ saving: false });
     }
   };
+
+  const stickyAction = React.useMemo(() => {
+    if (modalOpen) return null;
+    if (contentFilter === 'radio' && radioDirty) {
+      return {
+        label: 'Save radio',
+        busy: radioSaving,
+        onClick: () => void handleSaveRadio(),
+      };
+    }
+    if (contentFilter === 'spotify' && spotifyDirty) {
+      return {
+        label: 'Save Spotify',
+        busy: spotifySaving,
+        onClick: () => void handleSaveSpotify(),
+      };
+    }
+    return null;
+  }, [contentFilter, modalOpen, radioDirty, radioSaving, spotifyDirty, spotifySaving]);
 
   const handleDeleteSpotifyAccount = async (accountKey: string): Promise<void> => {
     if (!accountKey || deletingAccountId === accountKey) return;
@@ -2306,7 +2317,8 @@ export default function ContentView(): JSX.Element {
   if (loading) {
     return (
       <div className="content-layout">
-        <div className="content-shell">
+        <div className="content-shell panel shell-glass">
+          <InlineState kind="loading" title="Loading content" message="Fetching AudioServer sources and configuration…" />
         </div>
       </div>
     );
@@ -2315,8 +2327,13 @@ export default function ContentView(): JSX.Element {
   if (error) {
     return (
       <div className="content-layout">
-        <div className="content-shell">
-          <p className="content-error">{error}</p>
+        <div className="content-shell panel shell-glass">
+          <InlineState
+            kind="error"
+            title="Content unavailable"
+            message={error}
+            action={{ label: 'Retry', onClick: () => void refreshContent() }}
+          />
         </div>
       </div>
     );
@@ -2379,9 +2396,22 @@ export default function ContentView(): JSX.Element {
 
   return (
     <div className="content-layout">
-      <div className="content-shell">
+      <div className="content-shell panel shell-glass">
         <ContentHero heroStats={heroStats} renderHeroStatValue={renderHeroStatValue} />
         <ContentFilterBar contentFilter={contentFilter} onChange={setContentFilter} />
+        {stickyAction && typeof document !== 'undefined'
+          ? createPortal(
+              <div className="sticky-actionbar" role="region" aria-label="Unsaved changes">
+                <span className="form-status is-dirty" aria-live="polite">
+                  Unsaved changes
+                </span>
+                <button type="button" className="primary" onClick={stickyAction.onClick} disabled={stickyAction.busy}>
+                  {stickyAction.busy ? 'Saving…' : stickyAction.label}
+                </button>
+              </div>,
+              document.body,
+            )
+          : null}
       {contentFilter === 'radio' && (
         <section className="content-section">
           <header className="content-section__header">
@@ -2476,6 +2506,9 @@ export default function ContentView(): JSX.Element {
                     >
                         {radioSaving ? 'Saving…' : 'Save'}
                     </button>
+                    <span className={`form-status ${radioDirty ? 'is-dirty' : 'is-saved'}`}>
+                      {radioSaving ? 'Saving' : radioDirty ? 'Unsaved changes' : 'Saved'}
+                    </span>
                     {/* feedback routed to global alert */}
                   </div>
                 </div>
@@ -2494,60 +2527,70 @@ export default function ContentView(): JSX.Element {
                         <></>
                       )}
                       {customRadioLoading ? (
-                        <p className="content-body-copy content-body-copy--muted">Loading custom streams…</p>
+                        <InlineState kind="loading" title="Loading custom streams" message="Fetching current configuration…" compact />
                       ) : customRadioError ? (
-                        <></>
+                        <InlineState
+                          kind="error"
+                          title="Unable to load custom streams"
+                          message={customRadioError}
+                          compact
+                          action={{ label: 'Retry', onClick: () => void refreshCustomRadios(), variant: 'primary' }}
+                        />
                       ) : customRadios.length > 0 ? (
-                        <ul className="content-custom-radio-list">
+                        <div className="content-list list-dividers">
                           {customRadios.map((station) => (
-                            <li key={station.id}>
-                              <div className="content-custom-radio-item">
-                                {station.coverurl && (
-                                  <div className="content-custom-radio-coverart">
-                                    <img src={station.coverurl} alt={`${station.name} cover`} />
-                                  </div>
-                                )}
-                                <div className="content-custom-radio-info">
-                                  <span className="content-custom-radio-name">{station.name}</span>
+                            <Row
+                              key={station.id}
+                              className="row--custom-radio"
+                              leading={
+                                station.coverurl ? (
+                                  <img className="row__icon row__icon--lg" src={station.coverurl} alt="" aria-hidden="true" />
+                                ) : null
+                              }
+                              title={<span className="row__name">{station.name}</span>}
+                              subtitle={
+                                <a
+                                  className="content-custom-radio-stream"
+                                  href={station.stream}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  title={station.stream}
+                                >
+                                  {station.stream}
+                                </a>
+                              }
+                              meta={
+                                station.coverurl ? (
                                   <a
-                                    className="content-custom-radio-stream"
-                                    href={station.stream}
+                                    className="content-custom-radio-cover"
+                                    href={station.coverurl}
                                     target="_blank"
                                     rel="noreferrer"
-                                    title={station.stream}
+                                    title={station.coverurl}
                                   >
-                                    {station.stream}
+                                    Cover art
                                   </a>
-                                  {station.coverurl && (
-                                    <a
-                                      className="content-custom-radio-cover"
-                                      href={station.coverurl}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      title={station.coverurl}
-                                    >
-                                      {station.coverurl}
-                                    </a>
-                                  )}
-                                </div>
-                                <button type="button" className="danger-link" onClick={() => handleCustomRadioDelete(station.id)}>
+                                ) : null
+                              }
+                              actions={
+                                <button
+                                  type="button"
+                                  className="btn btn--danger-link"
+                                  onClick={() => handleCustomRadioDelete(station.id)}
+                                >
                                   Remove
                                 </button>
-                              </div>
-                            </li>
+                              }
+                            />
                           ))}
-                        </ul>
+                        </div>
                       ) : (
-                        <ul className="content-custom-radio-list">
-                          <li>
-                            <div className="content-custom-radio-item content-custom-radio-item--empty">
-                              <div className="content-custom-radio-info">
-                                <span className="content-custom-radio-name">No custom streams yet</span>
-                                <span className="content-custom-radio-stream">Add one to make it available in Loxone.</span>
-                              </div>
-                            </div>
-                          </li>
-                        </ul>
+                        <InlineState
+                          kind="empty"
+                          title="No custom streams yet"
+                          message="Add one to make it available in Loxone."
+                          compact
+                        />
                       )}
                     </div>
                     <div className="content-radio-meta">
@@ -2603,8 +2646,8 @@ export default function ContentView(): JSX.Element {
         </section>
       )}
 
-      {contentFilter === 'spotify' && (
-        <section className="content-section">
+	      {contentFilter === 'spotify' && (
+	        <section className="content-section">
           <header className="content-section__header">
             <div>
               <p className="content-section__eyebrow">Music sources</p>
@@ -2667,6 +2710,9 @@ export default function ContentView(): JSX.Element {
                     <button type="button" className="primary" onClick={handleSaveSpotify} disabled={!spotifyDirty || spotifySaving}>
                       {spotifySaving ? 'Saving…' : 'Save'}
                     </button>
+                    <span className={`form-status ${spotifyDirty ? 'is-dirty' : 'is-saved'}`}>
+                      {spotifySaving ? 'Saving' : spotifyDirty ? 'Unsaved changes' : 'Saved'}
+                    </span>
                   </div>
                 </div>
               </article>
@@ -2680,40 +2726,49 @@ export default function ContentView(): JSX.Element {
                   </div>
                 </header>
                 <div className="content-pane__section content-spotify-card">
-                  <div className="content-spotify-body">
-                    {visibleSpotifyAccounts.length > 0 ? (
-                      <div className="content-account-list">
-                        <span className="content-account-list__label">Configured accounts</span>
-                        <ul>
-                          {visibleSpotifyAccounts.map((account, index) => {
-                            const accountKey = resolveAccountKey(account) ?? `account-${index}`;
-                            const removableKey = resolveAccountKey(account);
-                            return (
-                              <li key={accountKey}>
-                                <div className="content-account-details">
-                                  <span className="content-account-name">{account.displayName ?? account.name ?? account.user}</span>
-                                  {account.email && <span className="content-account-meta">{account.email}</span>}
-                                </div>
-                                {removableKey && (
-                                  <button
-                                    type="button"
-                                    className="content-account-remove"
-                                    onClick={() => handleDeleteSpotifyAccount(removableKey)}
-                                    disabled={deletingAccountId === removableKey}
-                                  >
-                                    {deletingAccountId === removableKey ? 'Removing…' : 'Remove'}
-                                  </button>
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
-                    ) : (
-                      <div className="content-empty-panel">
-                        <span className="content-empty-title">No Spotify accounts linked yet.</span>
-                        <span className="content-empty-note">Add one to enable Spotify sources in Loxone.</span>
-                      </div>
+	                  <div className="content-spotify-body">
+	                    {visibleSpotifyAccounts.length > 0 ? (
+	                      <div className="content-account-panel">
+	                        <span className="content-account-list__label">Configured accounts</span>
+	                        <ul className="content-account-list list-dividers">
+	                          {visibleSpotifyAccounts.map((account, index) => {
+	                            const accountKey = resolveAccountKey(account) ?? `account-${index}`;
+	                            const removableKey = resolveAccountKey(account);
+	                            return (
+	                              <Row
+	                                key={accountKey}
+	                                as="li"
+	                                compact
+	                                title={
+	                                  <span className="row__name">
+	                                    {account.displayName ?? account.name ?? account.user ?? 'Spotify account'}
+	                                  </span>
+	                                }
+	                                subtitle={account.email ? <span className="row__subtle">{account.email}</span> : undefined}
+	                                actions={
+	                                  removableKey ? (
+	                                    <button
+	                                      type="button"
+	                                      className="btn btn--danger-link"
+	                                      onClick={() => handleDeleteSpotifyAccount(removableKey)}
+	                                      disabled={deletingAccountId === removableKey}
+	                                    >
+	                                      {deletingAccountId === removableKey ? 'Removing…' : 'Remove'}
+	                                    </button>
+	                                  ) : null
+	                                }
+	                              />
+	                            );
+	                          })}
+	                        </ul>
+	                      </div>
+	                    ) : (
+                      <InlineState
+                        kind="empty"
+                        title="No Spotify accounts linked yet"
+                        message="Add one to enable Spotify sources in Loxone."
+                        compact
+                      />
                     )}
                   </div>
                   <div className="content-actions content-actions--spotify">
@@ -2737,8 +2792,8 @@ export default function ContentView(): JSX.Element {
         </section>
       )}
 
-      {contentFilter === 'library' && (
-        <section className="content-section">
+	      {contentFilter === 'library' && (
+	        <section className="content-section">
           <header className="content-section__header">
             <div>
               <p className="content-section__eyebrow">Music sources</p>
@@ -2754,12 +2809,12 @@ export default function ContentView(): JSX.Element {
               </div>
             </div>
           </header>
-          <div className="content-section__body">
-            <div className="content-grid">
-              <article className="content-card content-card--library">
-                <header className="content-card__header content-card__header--stacked">
-                  <div className="content-card__header-row">
-                    <h3>Local library</h3>
+	          <div className="content-section__body">
+	            <div className="content-grid content-grid--stacked">
+	              <article className="content-card content-card--library">
+	                <header className="content-card__header content-card__header--stacked">
+	                  <div className="content-card__header-row">
+	                    <h3>Local library</h3>
                     <button
                       type="button"
                       className="content-library-rescan content-library-rescan--header"
@@ -2885,142 +2940,95 @@ export default function ContentView(): JSX.Element {
                   </div>
                 </div>
               </article>
-              {storageLoading ? (
-                <article className="content-card">
-                  <p className="content-body-copy content-body-copy--muted">Loading shares…</p>
-                </article>
-              ) : storageError ? (
-                <article className="content-card">
-                  <p className="content-body-copy content-body-copy--muted">Unable to load shares.</p>
-                </article>
-              ) : libraryStorages.length > 0 ? (
-                <>
-                  {libraryStorages.map((storage) => {
-                    const shareStats = libraryStorageStats[storage.id];
-                    const shareCovers = libraryStorageCovers[storage.id] ?? [];
-                    const visibleShareCovers = shareCovers.slice(0, shareCoverSlots);
-                    const shareCoverPlaceholderCount = Math.max(
-                      shareCoverSlots - visibleShareCovers.length,
-                      0,
-                    );
+	              {storageLoading ? (
+	                <article className="content-card content-card--wide">
+	                  <InlineState kind="loading" title="Loading shares" message="Fetching configured network shares…" />
+	                </article>
+	              ) : storageError ? (
+	                <article className="content-card content-card--wide">
+	                  <InlineState
+	                    kind="error"
+	                    title="Unable to load shares"
+	                    message={storageError}
+	                    action={{ label: 'Retry', onClick: () => void refreshLibraryStorages(), variant: 'primary' }}
+	                  />
+	                </article>
+	              ) : libraryStorages.length > 0 ? (
+	                <article className="content-card content-card--wide content-card--shares">
+	                  <header className="content-card__header content-card__header--split">
+	                    <div>
+	                      <h3>Shares</h3>
+	                      <p className="content-body-copy content-body-copy--muted">
+	                        Network shares exposed to the library.
+	                      </p>
+	                    </div>
+	                    <button
+	                      type="button"
+	                      className="content-library-rescan content-library-rescan--header"
+	                      onClick={handleLibraryRescan}
+	                      disabled={libraryActionPending}
+	                    >
+	                      <span className="content-library-rescan__label">
+	                        {libraryActionPending ? 'Rescanning…' : 'Rescan'}
+	                      </span>
+	                    </button>
+	                  </header>
+	                  <div className="content-list list-dividers">
+	                    {libraryStorages.map((storage) => {
+	                      const shareStats = libraryStorageStats[storage.id];
+	                      const shareServer = storage.server || '—';
+	                      const shareFolder = storage.folder ? `/${storage.folder}` : 'Share root';
+	                      const shareAccess = storage.guest
+	                        ? 'Guest'
+	                        : storage.username
+	                          ? `User: ${storage.username}`
+	                          : 'Credentials required';
 
-                    return (
-                      <article key={storage.id} className="content-card content-card--library content-card--share">
-                        <header className="content-card__header">
-                          <div className="content-card__header-row">
-                            <div className="content-share-title">
-                              <h3>
-                                {storage.name}
-                                {storage.server && !storage.name.includes(storage.server) ? ` (${storage.server})` : ''}
-                              </h3>
-                            </div>
-                            <button
-                              type="button"
-                              className="content-library-rescan content-library-rescan--header"
-                              onClick={handleLibraryRescan}
-                              disabled={libraryActionPending}
-                            >
-                              <span className="content-library-rescan__label">
-                                {libraryActionPending ? 'Rescanning…' : 'Rescan'}
-                              </span>
-                            </button>
-                          </div>
-                        </header>
-                        <div className="content-library-header-meta content-library-header-meta--share">
-                          <div
-                            className="content-library-coverstrip content-library-coverstrip--share"
-                            aria-label={`${storage.name} library`}
-                          >
-                            <div className="content-library-covers content-library-covers--compact">
-                              {visibleShareCovers.map((cover, index) => (
-                                <div
-                                  key={`${storage.id}-${cover.album}-${cover.artist}-${index}`}
-                                  className="content-library-cover content-library-cover--compact"
-                                  title={`${cover.album} · ${cover.artist}`}
-                                >
-                                  <img src={cover.coverurl} alt={`${cover.album} cover`} loading="lazy" />
-                                </div>
-                              ))}
-                              {Array.from({ length: shareCoverPlaceholderCount }).map((_, index) => (
-                                <div
-                                  key={`${storage.id}-dummy-${index}`}
-                                  className="content-library-cover content-library-cover--compact content-library-cover--dummy"
-                                  aria-hidden="true"
-                                />
-                              ))}
-                            </div>
-                          </div>
-                          <div className="content-library-stats content-library-stats--share">
-                            <div className="content-library-stats__item">
-                              <span className="content-library-stats__label">Tracks</span>
-                              <span className="content-library-stats__value">
-                                {shareStats ? shareStats.tracks : '—'}
-                              </span>
-                            </div>
-                            <div className="content-library-stats__item">
-                              <span className="content-library-stats__label">Albums</span>
-                              <span className="content-library-stats__value">
-                                {shareStats ? shareStats.albums : '—'}
-                              </span>
-                            </div>
-                            <div className="content-library-stats__item">
-                              <span className="content-library-stats__label">Artists</span>
-                              <span className="content-library-stats__value">
-                                {shareStats ? shareStats.artists : '—'}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="content-pane__section">
-                          <div className="content-share-info">
-                            <div className="content-share-meta-list">
-                              <div className="content-share-meta-item">
-                                <span className="content-share-meta-label">Server</span>
-                                <span className="content-share-meta-value">{storage.server || '—'}</span>
-                              </div>
-                              <div className="content-share-meta-item">
-                                <span className="content-share-meta-label">Share</span>
-                                <span className="content-share-meta-value">
-                                  {storage.folder ? `/${storage.folder}` : 'Share root'}
-                                </span>
-                              </div>
-                              <div className="content-share-meta-item">
-                                <span className="content-share-meta-label">Access</span>
-                                <span className="content-share-meta-value">
-                                  {storage.guest
-                                    ? 'Guest'
-                                    : storage.username
-                                      ? `User: ${storage.username}`
-                                      : 'Credentials required'}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="content-share-actions">
-                              <button
-                                type="button"
-                                className="danger-link"
-                                onClick={() => handleDeleteLibraryStorage(storage.id)}
-                                disabled={deletingStorageId === storage.id}
-                              >
-                                {deletingStorageId === storage.id ? 'Removing…' : 'Remove'}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </>
-              ) : (
-                <article className="content-card">
-                  <header>
-                    <div>
-                      <h3>No shares yet</h3>
-                      <p className="content-body-copy content-body-copy--muted">
-                        Add a share to expose remote music folders to the library.
-                      </p>
-                    </div>
-                  </header>
+	                      const statLabel = shareStats
+	                        ? `${shareStats.tracks} tracks · ${shareStats.albums} albums · ${shareStats.artists} artists`
+	                        : '—';
+
+	                      return (
+	                        <Row
+	                          key={storage.id}
+	                          className="row--shares"
+	                          title={
+	                            <span className="row__name">
+	                              {storage.name}
+	                              {storage.server && !storage.name.includes(storage.server) ? ` (${storage.server})` : ''}
+	                            </span>
+	                          }
+	                          subtitle={<span className="row__subtle">{statLabel}</span>}
+	                          meta={
+	                            <>
+	                              <span title={shareServer}>Server: {shareServer}</span>
+	                              <span title={shareFolder}>Share: {shareFolder}</span>
+	                              <span title={shareAccess}>Access: {shareAccess}</span>
+	                            </>
+	                          }
+	                          actions={
+	                            <button
+	                              type="button"
+	                              className="btn btn--danger-link"
+	                              onClick={() => handleDeleteLibraryStorage(storage.id)}
+	                              disabled={deletingStorageId === storage.id}
+	                            >
+	                              {deletingStorageId === storage.id ? 'Removing…' : 'Remove'}
+	                            </button>
+	                          }
+	                        />
+	                      );
+	                    })}
+	                  </div>
+	                </article>
+	              ) : (
+	                <article className="content-card content-card--wide">
+	                  <InlineState
+	                    kind="empty"
+	                    title="No shares yet"
+	                    message="Add a share to expose remote music folders to the library."
+	                    action={{ label: 'Add share', onClick: openStorageModal, variant: 'primary' }}
+	                  />
                 </article>
               )}
             </div>
@@ -3028,8 +3036,8 @@ export default function ContentView(): JSX.Element {
         </section>
       )}
 
-      {contentFilter === 'custom' && (
-        <section className="content-section">
+	      {contentFilter === 'custom' && (
+	        <section className="content-section">
           <header className="content-section__header">
             <div>
               <p className="content-section__eyebrow">Music sources</p>
@@ -3045,60 +3053,76 @@ export default function ContentView(): JSX.Element {
               </div>
             </div>
           </header>
-          <div className="content-section__body">
-            <div className="content-grid">
-              {spotifyBridges.length > 0 ? (
-                spotifyBridges.map((bridge) => {
-                  const logoUrl = resolveBridgeLogoUrl(bridge.provider);
-                  return (
-                    <article key={bridge.id} className="content-card">
-                      <header className="content-card__header content-card__header--split">
-                        <div>
-                          <div className="content-linein-title">
-                            {logoUrl && (
-                              <img
-                                className="content-bridge-logo"
-                                src={logoUrl}
-                                alt=""
-                                loading="lazy"
-                                aria-hidden="true"
-                              />
-                            )}
-                            <div className="content-linein-title-text">
-                              <h3>{bridge.label ?? bridge.id}</h3>
-                              <p className="content-linein-id" title={bridge.id}>
-                                {bridge.id}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="content-linein-actions">
-                          <button
-                            type="button"
-                            className="secondary"
-                            onClick={() => openBridgeEditModal(bridge)}
-                            disabled={bridgeDeletingId === bridge.id}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="danger-link"
-                            onClick={() => handleBridgeDelete(bridge.id)}
-                            disabled={bridgeDeletingId === bridge.id}
-                          >
-                            {bridgeDeletingId === bridge.id ? 'Removing…' : 'Remove'}
-                          </button>
-                        </div>
-                      </header>
-                      <div className="content-linein-meta-row" />
-                    </article>
-                  );
-                })
-              ) : (
-                <article className="content-card">
-                  <p className="content-body-copy">No custom services configured yet.</p>
-                  <span className="content-note">Add a bridge to expose Music Assistant or Apple Music instantly.</span>
+	          <div className="content-section__body">
+	            <div className="content-grid">
+	              {spotifyBridges.length > 0 ? (
+	                <article className="content-card content-card--wide">
+	                  <header className="content-card__header">
+	                    <div>
+	                      <h3>Configured bridges</h3>
+	                      <p className="content-body-copy content-body-copy--muted">
+	                        Each bridge maps one external service to a virtual Spotify account.
+	                      </p>
+	                    </div>
+	                  </header>
+	                  <div className="content-list list-dividers">
+	                    {spotifyBridges.map((bridge) => {
+	                      const logoUrl = resolveBridgeLogoUrl(bridge.provider);
+	                      return (
+	                        <Row
+	                          key={bridge.id}
+	                          className="row--bridge"
+	                          leading={
+	                            logoUrl ? (
+	                              <img
+	                                className="row__icon"
+	                                src={logoUrl}
+	                                alt=""
+	                                loading="lazy"
+	                                aria-hidden="true"
+	                              />
+	                            ) : null
+	                          }
+	                          title={<span className="row__name">{bridge.label ?? bridge.id}</span>}
+	                          subtitle={
+	                            <span className="row__code" title={bridge.id}>
+	                              {bridge.id}
+	                            </span>
+	                          }
+	                          actions={
+	                            <>
+	                              <button
+	                                type="button"
+	                                className="btn btn--secondary"
+	                                onClick={() => openBridgeEditModal(bridge)}
+	                                disabled={bridgeDeletingId === bridge.id}
+	                              >
+	                                Edit
+	                              </button>
+	                              <button
+	                                type="button"
+	                                className="btn btn--danger-link"
+	                                onClick={() => handleBridgeDelete(bridge.id)}
+	                                disabled={bridgeDeletingId === bridge.id}
+	                              >
+	                                {bridgeDeletingId === bridge.id ? 'Removing…' : 'Remove'}
+	                              </button>
+	                            </>
+	                          }
+	                        />
+	                      );
+	                    })}
+	                  </div>
+	                </article>
+	              ) : (
+	                <article className="content-card">
+	                  <InlineState
+	                    kind="empty"
+	                    title="No custom services configured yet"
+	                    message="Add a bridge to expose Music Assistant or Apple Music."
+	                    compact
+	                    action={{ label: 'Add bridge', onClick: openBridgeModal, variant: 'primary' }}
+	                  />
                 </article>
               )}
             </div>
@@ -3106,8 +3130,8 @@ export default function ContentView(): JSX.Element {
         </section>
       )}
 
-      {contentFilter === 'linein' && (
-        <section className="content-section">
+	      {contentFilter === 'linein' && (
+	        <section className="content-section">
           <header className="content-section__header">
             <div>
               <p className="content-section__eyebrow">Music sources</p>
@@ -3120,146 +3144,158 @@ export default function ContentView(): JSX.Element {
               </div>
             </div>
           </header>
-          <div className="content-section__body">
-            <div className="content-linein-subsection">
-              <div className="content-linein-subsection__header">
-                <h3>Line-in inputs</h3>
-                <span>Sources selectable in the Loxone app.</span>
-              </div>
-              <div className="content-grid">
-                {lineInInputs.length > 0 ? (
-                  lineInInputs.map((input) => (
-                    <article key={input.id ?? input.name} className="content-card">
-                      <header className="content-card__header content-card__header--split">
-                        <div>
-                          <div className="content-linein-title">
-                            <img
-                              className="content-bridge-logo"
-                              src={resolveLineInIconUrl(input.iconType)}
-                              alt=""
-                              aria-hidden="true"
-                            />
-                            <div className="content-linein-title-text">
-                              <h3>{input.name || 'Line-in'}</h3>
-                              {input.id && (
-                                <p className="content-linein-id" title={input.id}>
-                                  {input.id}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="content-linein-actions">
-                          <button type="button" className="secondary" onClick={() => openLineInModal(input)}>
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="danger-link"
-                            onClick={() => handleLineInRemove(input.id ?? '', input.name)}
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      </header>
-                      <div className="content-linein-meta-row">
-                        <span className="content-linein-source">
-                          {(() => {
-                            const sourceType = input.source?.type ?? 'ingest';
-                            if (sourceType === 'bridge') {
-                              return 'lox-linein-bridge';
-                            }
-                            return sourceType;
-                          })()}
-                        </span>
-                        {input.id && input.source?.type === 'bridge' && (
-                          <div className="content-linein-status-row">
-                            {(() => {
-                              const status = lineInStatuses[input.id ?? ''];
-                              const connected = status?.connected ?? false;
-                              const stateLabel = formatLineInState(status?.state);
-                              return (
-                                <>
-                                  <span
-                                    className={`content-linein-status__pill ${
-                                      connected ? 'is-connected' : 'is-offline'
-                                    }`}
-                                  >
-                                    <span className="content-linein-status__dot" aria-hidden="true" />
-                                    {connected ? 'Connected' : 'Offline'}
-                                  </span>
-                                  {stateLabel && (
-                                    <span className="content-linein-status__state-badge">{stateLabel}</span>
-                                  )}
-                                </>
-                              );
-                            })()}
-                          </div>
-                        )}
-                        {input.source?.type === 'sendspin' && (
-                          <div className="content-linein-status-row">
-                            {(() => {
-                              const clientId =
-                                typeof input.source?.clientId === 'string' ? input.source.clientId : '';
-                              const client = clientId ? sendspinClientMap.get(clientId) : undefined;
-                              if (!client) {
-                                return (
-                                  <span className="content-linein-status__pill is-offline">
-                                    <span className="content-linein-status__dot" aria-hidden="true" />
-                                    Offline
-                                  </span>
-                                );
-                              }
-                              const stateLabel = formatLineInState(client.sourceState);
-                              const signalLabel = formatLineInState(client.sourceSignal);
-                              const hasControls = Boolean(client.controls && client.controls.length > 0);
-                              const signalTone =
-                                client.sourceSignal === 'present'
-                                  ? 'is-connected'
-                                  : client.sourceSignal === 'absent'
-                                    ? 'is-offline'
-                                    : '';
-                              if (!stateLabel && !signalLabel) {
-                                return (
-                                  <>
-                                    <span className="content-linein-status__pill is-connected">
-                                      <span className="content-linein-status__dot" aria-hidden="true" />
-                                      Connected
-                                    </span>
-                                    {hasControls && (
-                                      <span className="content-linein-status__state-badge">Controllable</span>
-                                    )}
-                                  </>
-                                );
-                              }
-                              return (
-                                <>
-                                  {stateLabel && (
-                                    <span className="content-linein-status__state-badge">{stateLabel}</span>
-                                  )}
-                                  {signalLabel && (
-                                    <span
-                                      className={`content-linein-status__pill${signalTone ? ` ${signalTone}` : ''}`}
-                                    >
-                                      <span className="content-linein-status__dot" aria-hidden="true" />
-                                      {signalLabel}
-                                    </span>
-                                  )}
-                                  {hasControls && (
-                                    <span className="content-linein-status__state-badge">Controllable</span>
-                                  )}
-                                </>
-                              );
-                            })()}
-                          </div>
-                        )}
-                      </div>
-                    </article>
-                  ))
-                ) : (
-                  <article className="content-card">
-                    <p className="content-body-copy">No line-in sources configured yet.</p>
-                    <span className="content-note">Add a line-in input to expose it as a selectable source.</span>
+	          <div className="content-section__body">
+	            <div className="content-linein-subsection">
+	              <div className="content-linein-subsection__header">
+	                <h3>Line-in inputs</h3>
+	                <span>Sources selectable in the Loxone app.</span>
+	              </div>
+	              <div className="content-grid">
+	                {lineInInputs.length > 0 ? (
+	                  <article className="content-card content-card--wide">
+	                    <div className="content-list list-dividers">
+	                      {lineInInputs.map((input) => (
+	                        <Row
+	                          key={input.id ?? input.name}
+	                          className="row--linein"
+	                          leading={
+	                            <img
+	                              className="row__icon row__icon--lg"
+	                              src={resolveLineInIconUrl(input.iconType)}
+	                              alt=""
+	                              aria-hidden="true"
+	                            />
+	                          }
+	                          title={<span className="row__name">{input.name || 'Line-in'}</span>}
+	                          subtitle={
+	                            input.id ? (
+	                              <span className="row__code" title={input.id}>
+	                                {input.id}
+	                              </span>
+	                            ) : undefined
+	                          }
+	                          meta={
+	                            <>
+	                              <span className="content-linein-source">
+	                                {(() => {
+	                                  const sourceType = input.source?.type ?? 'ingest';
+	                                  if (sourceType === 'bridge') {
+	                                    return 'lox-linein-bridge';
+	                                  }
+	                                  return sourceType;
+	                                })()}
+	                              </span>
+	                              {input.id && input.source?.type === 'bridge' && (
+	                                <div className="content-linein-status-row">
+	                                  {(() => {
+	                                    const status = lineInStatuses[input.id ?? ''];
+	                                    const connected = status?.connected ?? false;
+	                                    const stateLabel = formatLineInState(status?.state);
+	                                    return (
+	                                      <>
+	                                        <span
+	                                          className={`content-linein-status__pill ${
+	                                            connected ? 'is-connected' : 'is-offline'
+	                                          }`}
+	                                        >
+	                                          <span className="content-linein-status__dot" aria-hidden="true" />
+	                                          {connected ? 'Connected' : 'Offline'}
+	                                        </span>
+	                                        {stateLabel && (
+	                                          <span className="content-linein-status__state-badge">{stateLabel}</span>
+	                                        )}
+	                                      </>
+	                                    );
+	                                  })()}
+	                                </div>
+	                              )}
+	                              {input.source?.type === 'sendspin' && (
+	                                <div className="content-linein-status-row">
+	                                  {(() => {
+	                                    const clientId =
+	                                      typeof input.source?.clientId === 'string' ? input.source.clientId : '';
+	                                    const client = clientId ? sendspinClientMap.get(clientId) : undefined;
+	                                    if (!client) {
+	                                      return (
+	                                        <span className="content-linein-status__pill is-offline">
+	                                          <span className="content-linein-status__dot" aria-hidden="true" />
+	                                          Offline
+	                                        </span>
+	                                      );
+	                                    }
+	                                    const stateLabel = formatLineInState(client.sourceState);
+	                                    const signalLabel = formatLineInState(client.sourceSignal);
+	                                    const hasControls = Boolean(client.controls && client.controls.length > 0);
+	                                    const signalTone =
+	                                      client.sourceSignal === 'present'
+	                                        ? 'is-connected'
+	                                        : client.sourceSignal === 'absent'
+	                                          ? 'is-offline'
+	                                          : '';
+	                                    if (!stateLabel && !signalLabel) {
+	                                      return (
+	                                        <>
+	                                          <span className="content-linein-status__pill is-connected">
+	                                            <span className="content-linein-status__dot" aria-hidden="true" />
+	                                            Connected
+	                                          </span>
+	                                          {hasControls && (
+	                                            <span className="content-linein-status__state-badge">Controllable</span>
+	                                          )}
+	                                        </>
+	                                      );
+	                                    }
+	                                    return (
+	                                      <>
+	                                        {stateLabel && (
+	                                          <span className="content-linein-status__state-badge">{stateLabel}</span>
+	                                        )}
+	                                        {signalLabel && (
+	                                          <span
+	                                            className={`content-linein-status__pill${
+	                                              signalTone ? ` ${signalTone}` : ''
+	                                            }`}
+	                                          >
+	                                            <span className="content-linein-status__dot" aria-hidden="true" />
+	                                            {signalLabel}
+	                                          </span>
+	                                        )}
+	                                        {hasControls && (
+	                                          <span className="content-linein-status__state-badge">Controllable</span>
+	                                        )}
+	                                      </>
+	                                    );
+	                                  })()}
+	                                </div>
+	                              )}
+	                            </>
+	                          }
+	                          actions={
+	                            <>
+	                              <button type="button" className="btn btn--secondary" onClick={() => openLineInModal(input)}>
+	                                Edit
+	                              </button>
+	                              <button
+	                                type="button"
+	                                className="btn btn--danger-link"
+	                                onClick={() => handleLineInRemove(input.id ?? '', input.name)}
+	                              >
+	                                Remove
+	                              </button>
+	                            </>
+	                          }
+	                        />
+	                      ))}
+	                    </div>
+	                  </article>
+	                ) : (
+	                  <article className="content-card">
+	                    <InlineState
+	                      kind="empty"
+	                      title="No line-in sources configured yet"
+	                      message="Add a line-in input to expose it as a selectable source."
+	                      compact
+	                    />
                   </article>
                 )}
               </div>
@@ -3274,38 +3310,34 @@ export default function ContentView(): JSX.Element {
                 </div>
                 {lineInBridgesError && <p className="content-linein-error">{lineInBridgesError}</p>}
                 {lineInBridges.length > 0 || sendspinClients.length > 0 ? (
-                  <div className="content-linein-bridge-table">
-                    <div className="content-linein-bridge-row content-linein-bridge-row--header">
-                      <span>Bridge</span>
-                      <span>Type</span>
-                      <span>Status</span>
-                      <span>Assigned</span>
-                      <span />
-                    </div>
+                  <div className="content-list list-dividers">
                     {lineInBridges.map((bridge) => (
-                      <div key={bridge.bridge_id} className="content-linein-bridge-row">
-                        <div>
-                          <div className="content-linein-bridge-name">
-                            {bridge.hostname ?? 'Bridge'}
-                          </div>
-                          <div className="content-linein-bridge-id" title={bridge.ip ?? bridge.bridge_id}>
+                      <Row
+                        key={bridge.bridge_id}
+                        title={<span className="row__name">{bridge.hostname ?? 'Bridge'}</span>}
+                        subtitle={
+                          <span className="row__code" title={bridge.ip ?? bridge.bridge_id}>
                             {bridge.ip ?? bridge.bridge_id}
-                          </div>
-                        </div>
-                        <div>{bridge.version ?? '—'}</div>
-                        <div>{bridge.last_seen ?? '—'}</div>
-                        <div>{bridge.assigned_input_id ?? '—'}</div>
-                        <div className="content-linein-bridge-actions">
+                          </span>
+                        }
+                        meta={
+                          <>
+                            <span>Version: {bridge.version ?? '—'}</span>
+                            <span>Seen: {bridge.last_seen ?? '—'}</span>
+                            <span>Assigned: {bridge.assigned_input_id ?? '—'}</span>
+                          </>
+                        }
+                        actions={
                           <button
                             type="button"
-                            className="danger-link"
+                            className="btn btn--danger-link"
                             onClick={() => handleLineInBridgeDelete(bridge.bridge_id)}
                             disabled={Boolean(bridge.assigned_input_id) || lineInBridgeDeletingId === bridge.bridge_id}
                           >
                             {lineInBridgeDeletingId === bridge.bridge_id ? 'Removing…' : 'Remove'}
                           </button>
-                        </div>
-                      </div>
+                        }
+                      />
                     ))}
                     {sendspinClients.map((client) => {
                       const stateLabel = formatLineInState(client.sourceState);
@@ -3317,23 +3349,22 @@ export default function ContentView(): JSX.Element {
                           : [];
                       const assignedLabel = assignedList.length ? assignedList.join(', ') : '—';
                       return (
-                        <div key={`sendspin-${client.clientId ?? client.id}`} className="content-linein-bridge-row">
-                          <div>
-                            <div className="content-linein-bridge-name">
-                              {client.name || 'Sendspin source'}
-                            </div>
-                            <div
-                              className="content-linein-bridge-id"
-                              title={client.clientId || client.id}
-                            >
+                        <Row
+                          key={`sendspin-${client.clientId ?? client.id}`}
+                          title={<span className="row__name">{client.name || 'Sendspin source'}</span>}
+                          subtitle={
+                            <span className="row__code" title={client.clientId || client.id}>
                               {client.clientId || client.id}
-                            </div>
-                          </div>
-                          <div>Sendspin</div>
-                          <div>{statusLabel}</div>
-                          <div>{assignedLabel}</div>
-                          <div />
-                        </div>
+                            </span>
+                          }
+                          meta={
+                            <>
+                              <span>Type: Sendspin</span>
+                              <span>Status: {statusLabel}</span>
+                              <span>Assigned: {assignedLabel}</span>
+                            </>
+                          }
+                        />
                       );
                     })}
                   </div>
@@ -3412,109 +3443,116 @@ export default function ContentView(): JSX.Element {
         </div>
       </section>
       )}
-      {customRadioModalOpen &&
-        renderModal(
-          <div
-            className="content-modal-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="custom-radio-modal-title"
-            onClick={() => closeCustomRadioModal(true)}
-          >
-            <div className="content-modal" onClick={(e) => e.stopPropagation()}>
-              <div className="content-modal-header">
-                <div>
-                  <h4 id="custom-radio-modal-title">Add custom stream</h4>
-                  <p className="content-body-copy">
-                    Provide a label and stream URL. Stations sync to the same store Loxone reads from.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="content-modal-close"
-                  aria-label="Close"
-                  onClick={() => closeCustomRadioModal(true)}
-                  disabled={customRadioSubmitting}
-                >
-                  ×
-                </button>
-              </div>
-              <div className="content-custom-radio-form">
-                <div className="content-custom-radio-field">
-                  <label htmlFor="custom-radio-name">Station name</label>
-                  <input
-                    id="custom-radio-name"
-                    type="text"
-                    value={customRadioForm.name}
-                    onChange={(e) => updateCustomRadioForm({ name: e.target.value })}
-                    placeholder="Custom Stream"
-                    autoComplete="off"
-                  />
-                </div>
-                <div className="content-custom-radio-field">
-                  <label htmlFor="custom-radio-stream">Stream URL</label>
-                  <input
-                    id="custom-radio-stream"
-                    type="text"
-                    value={customRadioForm.stream}
-                    onChange={(e) => updateCustomRadioForm({ stream: e.target.value })}
-                    placeholder="https://example.com/stream.mp3"
-                    autoComplete="off"
-                  />
-                </div>
-                <div className="content-custom-radio-field">
-                  <label htmlFor="custom-radio-cover">Cover image URL (optional)</label>
-                  <input
-                    id="custom-radio-cover"
-                    type="text"
-                    value={customRadioForm.coverurl}
-                    onChange={(e) => updateCustomRadioForm({ coverurl: e.target.value })}
-                    placeholder="https://example.com/logo.jpg"
-                    autoComplete="off"
-                  />
-                </div>
-                <div className="content-actions">
-                  <button type="button" onClick={handleCustomRadioAdd} disabled={!customRadioFormValid || customRadioSubmitting}>
-                    {customRadioSubmitting ? 'Adding…' : 'Add stream'}
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => closeCustomRadioModal(true)}
-                    disabled={customRadioSubmitting}
-                  >
-                    Cancel
-                  </button>
-                  {/* feedback routed to global alert */}
-                </div>
-              </div>
+      {customRadioModalOpen && (
+        <Modal
+          open
+          onClose={() => closeCustomRadioModal(true)}
+          backdropClassName="content-modal-backdrop"
+          dialogClassName="content-modal"
+          ariaLabelledBy="custom-radio-modal-title"
+          closeOnBackdrop
+          closeOnEscape
+          bodyClasses={['modal-open']}
+          scrollToTop
+        >
+          <div className="content-modal-header">
+            <div>
+              <h4 id="custom-radio-modal-title">Add custom stream</h4>
+              <p className="content-body-copy">
+                Provide a label and stream URL. Stations sync to the same store Loxone reads from.
+              </p>
             </div>
-          </div>,
-        )}
-      {lineInModalOpen &&
-        renderModal(
-          <div
-            className="content-modal-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="linein-modal-title"
-            onClick={() => closeLineInModal()}
-          >
-            <div className="content-modal" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="content-modal-close"
+              aria-label="Close"
+              onClick={() => closeCustomRadioModal(true)}
+              disabled={customRadioSubmitting}
+            >
+              ×
+            </button>
+          </div>
+            <div className="content-custom-radio-form">
+            <div className="content-custom-radio-field field">
+              <label htmlFor="custom-radio-name">Station name</label>
+              <input
+                id="custom-radio-name"
+                type="text"
+                value={customRadioForm.name}
+                onChange={(e) => updateCustomRadioForm({ name: e.target.value })}
+                placeholder="Custom Stream"
+                autoComplete="off"
+                data-autofocus
+              />
+            </div>
+            <div className="content-custom-radio-field field">
+              <label htmlFor="custom-radio-stream">Stream URL</label>
+              <input
+                id="custom-radio-stream"
+                type="text"
+                value={customRadioForm.stream}
+                onChange={(e) => updateCustomRadioForm({ stream: e.target.value })}
+                placeholder="https://example.com/stream.mp3"
+                autoComplete="off"
+              />
+            </div>
+            <div className="content-custom-radio-field field">
+              <label htmlFor="custom-radio-cover">Cover image URL (optional)</label>
+              <input
+                id="custom-radio-cover"
+                type="text"
+                value={customRadioForm.coverurl}
+                onChange={(e) => updateCustomRadioForm({ coverurl: e.target.value })}
+                placeholder="https://example.com/logo.jpg"
+                autoComplete="off"
+              />
+            </div>
+            <div className="content-actions">
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={handleCustomRadioAdd}
+                disabled={!customRadioFormValid || customRadioSubmitting}
+              >
+                {customRadioSubmitting ? 'Adding…' : 'Add stream'}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => closeCustomRadioModal(true)}
+                disabled={customRadioSubmitting}
+              >
+                Cancel
+              </button>
+              {/* feedback routed to global alert */}
+            </div>
+          </div>
+        </Modal>
+      )}
+	      {lineInModalOpen && (
+	        <Modal
+	          open
+	          onClose={() => closeLineInModal()}
+	          backdropClassName="content-modal-backdrop"
+	          dialogClassName="content-modal"
+	          ariaLabelledBy="linein-modal-title"
+	          bodyClasses={['modal-open']}
+	          scrollToTop
+	        >
               <div className="content-modal-header">
                 <div>
                   <h4 id="linein-modal-title">{lineInEditingId ? 'Edit line-in' : 'Add line-in'}</h4>
                   <p className="content-body-copy">Define a line-in source for Loxone zones.</p>
                 </div>
-                <button
-                  type="button"
-                  className="content-modal-close"
-                  aria-label="Close"
-                  onClick={() => closeLineInModal()}
-                  disabled={lineInSubmitting}
-                >
-                  ×
-                </button>
+	                <button
+	                  type="button"
+	                  className="content-modal-close"
+	                  aria-label="Close"
+	                  onClick={() => closeLineInModal()}
+	                  disabled={lineInSubmitting}
+	                >
+	                  ×
+	                </button>
               </div>
               {(() => {
                 const ingestBaseUrl = getLineInIngestBaseUrl();
@@ -3528,18 +3566,20 @@ export default function ContentView(): JSX.Element {
                       <div className="content-linein-section__header">
                         <h5 className="content-linein-section__title">Basics</h5>
                       </div>
-                      <div className="content-custom-radio-field">
-                        <label htmlFor="linein-name">
-                          Name <span className="content-field-required">Required</span>
-                        </label>
-                        <input
-                          id="linein-name"
-                          type="text"
-                          value={lineInForm.name}
-                          onChange={(e) => setLineInForm((prev) => ({ ...prev, name: e.target.value }))}
-                          placeholder="Turntable"
-                          autoComplete="off"
-                        />
+	                      <div className="content-custom-radio-field">
+	                        <label htmlFor="linein-name">
+	                          Name <span className="content-field-required">Required</span>
+	                        </label>
+		                        <input
+		                          ref={lineInNameInputRef}
+		                          id="linein-name"
+		                          type="text"
+		                          value={lineInForm.name}
+		                          onChange={(e) => setLineInForm((prev) => ({ ...prev, name: e.target.value }))}
+		                          placeholder="Turntable"
+		                          autoComplete="off"
+		                          data-autofocus
+		                        />
                         <p className="content-input-hint">This is the label shown in the Loxone app.</p>
                       </div>
                       <div className="content-custom-radio-field">
@@ -3570,19 +3610,19 @@ export default function ContentView(): JSX.Element {
                       <div className="content-linein-section__header">
                         <h5 className="content-linein-section__title">Source</h5>
                       </div>
-                      <div className="content-custom-radio-field">
-                        <label htmlFor="linein-source">Input method</label>
-                        <select
-                          id="linein-source"
-                          className="content-input-select"
-                          value={lineInForm.sourceType}
-                          onChange={(e) =>
-                            setLineInForm((prev) => {
-                              const next = { ...prev, sourceType: e.target.value as LineInSourceType };
-                              return next.sourceType === 'sendspin' ? applySendspinDefaults(next) : next;
-                            })
-                          }
-                        >
+	                      <div className="content-custom-radio-field">
+	                        <label htmlFor="linein-source">Input method</label>
+	                        <select
+	                          id="linein-source"
+	                          className="content-input-select"
+	                          value={lineInForm.sourceType}
+	                          onChange={(e) =>
+	                            setLineInForm((prev) => {
+	                              const next = { ...prev, sourceType: e.target.value as LineInSourceType };
+	                              return next.sourceType === 'sendspin' ? applySendspinDefaults(next) : next;
+	                            })
+	                          }
+	                        >
                           <option value="bridge">Lox-linein-bridge</option>
                           <option value="ingest">Manual ingest</option>
                           <option value="sendspin">Sendspin</option>
@@ -3624,16 +3664,16 @@ export default function ContentView(): JSX.Element {
                         <p className="content-linein-info__copy">
                           Bind a registered bridge and choose its capture device.
                         </p>
-                        <div className="content-linein-select-row">
-                          <select
-                            id="linein-bridge-select"
-                            className="content-input-select"
-                            value={lineInForm.bridgeId}
-                            onChange={(e) =>
-                              setLineInForm((prev) => ({
-                                ...prev,
-                                bridgeId: e.target.value,
-                                captureDeviceId: '',
+	                        <div className="content-linein-select-row">
+	                          <select
+	                            id="linein-bridge-select"
+	                            className="content-input-select"
+	                            value={lineInForm.bridgeId}
+	                            onChange={(e) =>
+	                              setLineInForm((prev) => ({
+	                                ...prev,
+	                                bridgeId: e.target.value,
+	                                captureDeviceId: '',
                               }))
                             }
                           >
@@ -3677,15 +3717,15 @@ export default function ContentView(): JSX.Element {
                         <div className="content-linein-info__select">
                           <label htmlFor="linein-capture-device">Capture device</label>
                           <div className="content-linein-select-row">
-                            <select
-                              id="linein-capture-device"
-                              className="content-input-select"
-                              value={lineInForm.captureDeviceId}
-                              onChange={(e) =>
-                                setLineInForm((prev) => ({ ...prev, captureDeviceId: e.target.value }))
-                              }
-                              disabled={!activeLineInBridge}
-                            >
+		                            <select
+		                              id="linein-capture-device"
+		                              className="content-input-select"
+		                              value={lineInForm.captureDeviceId}
+		                              onChange={(e) =>
+		                                setLineInForm((prev) => ({ ...prev, captureDeviceId: e.target.value }))
+		                              }
+		                              disabled={!activeLineInBridge}
+	                            >
                               <option value="">Default device</option>
                               {activeLineInBridgeDevices.map((device) => (
                                 <option key={device.id} value={device.id}>
@@ -3718,14 +3758,14 @@ export default function ContentView(): JSX.Element {
                             </label>
                             <label className="content-linein-info__vad-field">
                               <span>Resampler</span>
-                              <select
-                                id="linein-resampler"
-                                className="content-input-select"
-                                value={lineInForm.ingestResampler}
-                                onChange={(e) =>
-                                  setLineInForm((prev) => ({ ...prev, ingestResampler: e.target.value }))
-                                }
-                              >
+		                            <select
+		                              id="linein-resampler"
+		                              className="content-input-select"
+		                              value={lineInForm.ingestResampler}
+		                              onChange={(e) =>
+		                                setLineInForm((prev) => ({ ...prev, ingestResampler: e.target.value }))
+		                              }
+		                            >
                                 <option value="linear">Linear (low quality)</option>
                                 <option value="sinc-fast">Sinc-fast (balanced)</option>
                                 <option value="sinc/rubato">Sinc (highest quality)</option>
@@ -3780,12 +3820,12 @@ export default function ContentView(): JSX.Element {
                         <div className="content-linein-info__select">
                           <label htmlFor="linein-sendspin-client">Sendspin client</label>
                           <div className="content-linein-select-row content-linein-select-row--compact">
-                            <select
-                              id="linein-sendspin-client"
-                              className="content-input-select"
-                              value={lineInForm.sendspinClientId}
-                              onChange={(e) => setLineInForm((prev) => ({ ...prev, sendspinClientId: e.target.value }))}
-                            >
+		                            <select
+		                              id="linein-sendspin-client"
+		                              className="content-input-select"
+		                              value={lineInForm.sendspinClientId}
+		                              onChange={(e) => setLineInForm((prev) => ({ ...prev, sendspinClientId: e.target.value }))}
+		                            >
                               <option value="">Select a client</option>
                               {sendspinClients.map((client) => (
                                 <option key={client.id} value={client.clientId}>
@@ -3810,12 +3850,12 @@ export default function ContentView(): JSX.Element {
                           <div className="content-linein-format-row">
                             <label className="content-linein-inline-field content-linein-inline-field--wide" htmlFor="linein-sendspin-codec">
                               <span>Codec</span>
-                              <select
-                                id="linein-sendspin-codec"
-                                className="content-input-select"
-                                value={lineInForm.ingestCodec}
-                                onChange={(e) => setLineInForm((prev) => ({ ...prev, ingestCodec: e.target.value }))}
-                              >
+		                              <select
+		                                id="linein-sendspin-codec"
+		                                className="content-input-select"
+		                                value={lineInForm.ingestCodec}
+		                                onChange={(e) => setLineInForm((prev) => ({ ...prev, ingestCodec: e.target.value }))}
+		                              >
                                 <option value="pcm">pcm</option>
                                 <option value="flac">flac</option>
                                 <option value="opus">opus</option>
@@ -3928,31 +3968,32 @@ export default function ContentView(): JSX.Element {
                   >
                     {lineInSubmitting ? 'Saving…' : lineInEditingId ? 'Save line-in' : 'Add line-in'}
                   </button>
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => closeLineInModal()}
-                    disabled={lineInSubmitting}
-                  >
-                    Cancel
-                  </button>
+	                      <button
+	                        type="button"
+	                        className="secondary"
+	                        onClick={() => closeLineInModal()}
+	                        disabled={lineInSubmitting}
+	                      >
+	                        Cancel
+	                      </button>
                 </div>
                   </div>
                 );
               })()}
-            </div>
-          </div>,
-        )}
-      {bridgeModalOpen &&
-        renderModal(
-          <div
-            className="content-modal-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="bridge-modal-title"
-            onClick={() => closeBridgeModal(true)}
-          >
-            <div className="content-modal" onClick={(e) => e.stopPropagation()}>
+        </Modal>
+      )}
+      {bridgeModalOpen && (
+        <Modal
+          open
+          onClose={() => closeBridgeModal(true)}
+          backdropClassName="content-modal-backdrop"
+          dialogClassName="content-modal"
+          ariaLabelledBy="bridge-modal-title"
+          closeOnBackdrop
+          closeOnEscape
+          bodyClasses={['modal-open']}
+          scrollToTop
+        >
               <div className="content-modal-header">
                 <div>
                   <h4 id="bridge-modal-title">{bridgeEditingId ? 'Edit bridge' : 'Add bridge'}</h4>
@@ -3994,6 +4035,7 @@ export default function ContentView(): JSX.Element {
                           value={bridgeForm.provider}
                           onChange={(e) => updateBridgeForm({ provider: e.target.value as BridgeFormState['provider'] })}
                           disabled={bridgeSubmitting}
+                          data-autofocus
                         >
                           <option value="musicassistant">Music Assistant</option>
                           <option value="applemusic">Apple Music</option>
@@ -4175,19 +4217,20 @@ export default function ContentView(): JSX.Element {
                 </button>
                 {/* feedback routed to global alert */}
               </div>
-            </div>
-          </div>,
-        )}
-      {storageModalOpen &&
-        renderModal(
-          <div
-            className="content-modal-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="storage-modal-title"
-            onClick={() => closeStorageModal(true)}
-          >
-            <div className="content-modal" onClick={(e) => e.stopPropagation()}>
+        </Modal>
+      )}
+      {storageModalOpen && (
+        <Modal
+          open
+          onClose={() => closeStorageModal(true)}
+          backdropClassName="content-modal-backdrop"
+          dialogClassName="content-modal"
+          ariaLabelledBy="storage-modal-title"
+          closeOnBackdrop
+          closeOnEscape
+          bodyClasses={['modal-open']}
+          scrollToTop
+        >
               <div className="content-modal-header">
                 <div>
                   <h4 id="storage-modal-title">Add network share</h4>
@@ -4217,6 +4260,7 @@ export default function ContentView(): JSX.Element {
                       onChange={(e) => updateStorageForm({ name: e.target.value })}
                       placeholder="NASdrive"
                       autoComplete="off"
+                      data-autofocus
                     />
                   </div>
                   <div className="library-storage-form__row">
@@ -4302,9 +4346,8 @@ export default function ContentView(): JSX.Element {
                 </button>
                 {/* feedback routed to global alert */}
               </div>
-            </div>
-          </div>,
-        )}
+        </Modal>
+      )}
       </div>
     </div>
   );

@@ -18,28 +18,91 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.06);
-  border-radius: 12px;
+  /* Subtle overlay so the hero wallpaper shows through. */
+  background: rgba(160, 160, 160, 0.42);
+  border: none;
+  border-radius: 0;
   z-index: 0;
   pointer-events: none;
 }
 
+@supports ((-webkit-backdrop-filter: blur(8px)) or (backdrop-filter: blur(8px))) {
+  .tabs::before {
+    /* No blur at rest; blur only when the header is scrolled. */
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .tabs__inner::before {
+    background: linear-gradient(90deg, rgba(160, 160, 160, 0.58), rgba(160, 160, 160, 0));
+  }
+
+  .tabs__inner::after {
+    background: linear-gradient(270deg, rgba(160, 160, 160, 0.58), rgba(160, 160, 160, 0));
+  }
+}
+
+.hero.is-scrolled .tabs::before {
+  background: rgba(255, 255, 255, 0.78);
+}
+
+@supports ((-webkit-backdrop-filter: blur(10px)) or (backdrop-filter: blur(10px))) {
+  .hero.is-scrolled .tabs::before {
+    background: rgba(255, 255, 255, 0.7);
+    -webkit-backdrop-filter: blur(10px) saturate(120%);
+    backdrop-filter: blur(10px) saturate(120%);
+  }
+
+  .hero.is-scrolled .tabs__inner::before {
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0));
+  }
+
+  .hero.is-scrolled .tabs__inner::after {
+    background: linear-gradient(270deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0));
+  }
+}
+
 .tabs__inner {
+  --tabs-account-space: clamp(4.5rem, 8vw, 7.5rem);
   flex: 1;
   display: flex;
   justify-content: center;
-  padding-right: clamp(4.5rem, 8vw, 7.5rem);
+  padding-right: var(--tabs-account-space);
   overflow-x: auto;
   padding-bottom: 0;
   position: relative;
   z-index: 1;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+}
+
+.tabs__inner::before,
+.tabs__inner::after {
+  content: '';
+  position: sticky;
+  top: 0;
+  bottom: 0;
+  width: 36px;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0.85;
+}
+
+.tabs__inner::before {
+  left: 0;
+  background: linear-gradient(90deg, rgba(160, 160, 160, 0.64), rgba(160, 160, 160, 0));
+}
+
+.tabs__inner::after {
+  left: calc(100% - var(--tabs-account-space));
+  background: linear-gradient(270deg, rgba(160, 160, 160, 0.64), rgba(160, 160, 160, 0));
 }
 
 .tabs ul {
   list-style: none;
   display: flex;
   gap: 0.2rem;
-  padding: 0;
+  padding: 0 0.4rem;
   margin: 0;
   min-width: max-content;
   border: none;
@@ -53,6 +116,7 @@
 .tabs li {
   margin: 0;
   position: relative;
+  scroll-snap-align: center;
 }
 
 .tabs ul button {
@@ -64,7 +128,7 @@
   font-weight: 600;
   color: rgba(29, 35, 42, 0.7);
   cursor: pointer;
-  transition: color 0.15s ease, transform 0.2s ease, background 0.2s ease;
+  transition: color 0.15s ease, background 0.2s ease;
   box-shadow: none;
   transform: none;
   text-transform: uppercase;
@@ -99,20 +163,35 @@
     font-size: 0.78rem;
     letter-spacing: 0.06em;
     padding: 0.5rem 0.85rem;
+    min-width: 96px;
   }
 }
 
-.tabs ul button:hover {
+.tabs ul button:hover:not(.active) {
   color: var(--color-text);
-  transform: translateY(-1px);
+  transform: none;
+}
+
+.tabs ul button.active:hover {
+  /* Keep active tab stable on hover (no "lift" or underline jitter). */
+  color: var(--color-text);
+  transform: none;
 }
 
 .tabs ul button.active {
   color: var(--color-text);
-  background-image: linear-gradient(#1d232a, #1d232a);
-  background-repeat: no-repeat;
-  background-position: center calc(100% - 1px);
-  background-size: 58% 2px;
+}
+
+.tabs ul button.active::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
+  width: 34px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--color-text);
 }
 
 .tabs__label {
@@ -164,6 +243,12 @@
 .tabs-account__trigger:focus-visible {
   outline: 2px solid rgba(29, 35, 42, 0.25);
   outline-offset: 3px;
+}
+
+.tabs-account__menu-sep {
+  height: 1px;
+  background: var(--border-faint);
+  margin: 0.5rem 0;
 }
 
 .tabs-account__avatar {
@@ -221,9 +306,9 @@
   right: 0;
   min-width: 240px;
   background: rgba(255, 255, 255, 0.98);
-  border-radius: 14px;
-  border: 1px solid rgba(29, 35, 42, 0.16);
-  box-shadow: 0 20px 36px -26px rgba(29, 35, 42, 0.45);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
   padding: 0.5rem 0.55rem 0.55rem;
   display: flex;
   flex-direction: column;
@@ -277,7 +362,7 @@
 
 .tabs-account__menu-item--action {
   margin-top: 0.2rem;
-  border-top: 1px solid rgba(29, 35, 42, 0.08);
+  border-top: 1px solid var(--border-soft);
   padding: 0.35rem 0.2rem 0.2rem;
   border-radius: 0;
   color: rgba(29, 35, 42, 0.58);
@@ -354,13 +439,6 @@
   font-size: 1.05rem;
   font-weight: 700;
   line-height: 1;
-}
-
-.tabs-account__menu-state {
-  font-size: 0.68rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: rgba(29, 35, 42, 0.55);
 }
 
 .tabs-account__menu-empty {

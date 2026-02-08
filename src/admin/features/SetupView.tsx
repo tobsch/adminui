@@ -13,6 +13,8 @@ import {
 import { updateInputsConfig } from '../services/contentApi';
 import { usePolling } from '../hooks/usePolling';
 import { useGlobalAlert } from '../components/GlobalAlert';
+import { useConfirm } from '../components/ConfirmDialog';
+import InlineState from '../components/InlineState';
 import { purgeFavorites, purgeRecents } from '../services/zonesApi';
 import type { RootConfig } from '../types/config';
 import { formatDuration, formatTimestamp } from '../utils/format';
@@ -62,6 +64,8 @@ export default function SetupView(): JSX.Element {
   const [latestUiRelease, setLatestUiRelease] = React.useState<string | null>(null);
   const [componentLatest, setComponentLatest] = React.useState<Record<string, string>>({});
   const [componentDescriptions, setComponentDescriptions] = React.useState<Record<string, string>>({});
+  const [updatesChecking, setUpdatesChecking] = React.useState(false);
+  const [updatesCheckedAt, setUpdatesCheckedAt] = React.useState<string | null>(null);
   const [setupTab, setSetupTab] = React.useState<SetupTabKey>('config');
   const [favoritesPurging, setFavoritesPurging] = React.useState(false);
   const [recentsPurging, setRecentsPurging] = React.useState(false);
@@ -74,23 +78,35 @@ export default function SetupView(): JSX.Element {
     message: string;
   } | null>(null);
   const { push: pushAlert } = useGlobalAlert();
+  const { confirm } = useConfirm();
+
+  const refreshConfig = React.useCallback(async (): Promise<void> => {
+    setLoading(true);
+    setError(null);
+    try {
+      const cfg = (await getConfig()) as SetupConfig;
+      setData(cfg);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   React.useEffect(() => {
-    getConfig()
-      .then((cfg) => setData(cfg as SetupConfig))
-      .catch((err) => setError(String(err)))
-      .finally(() => setLoading(false));
-  }, []);
+    void refreshConfig();
+  }, [refreshConfig]);
 
   function normalizeTag(tag: string | null | undefined): string {
     return (tag ?? '').trim().replace(/^v/i, '');
   }
 
-  async function fetchLatestTag(repo: string): Promise<string | null> {
+  async function fetchLatestTag(repo: string, signal?: AbortSignal): Promise<string | null> {
     const fetchJson = async (url: string): Promise<unknown> => {
       const res = await fetch(url, {
         headers: { Accept: 'application/vnd.github+json' },
         cache: 'no-store',
+        signal,
       });
       if (!res.ok) {
         throw new Error(`GitHub request failed (${res.status})`);
@@ -130,24 +146,6 @@ export default function SetupView(): JSX.Element {
     return (await tryLatestRelease()) ?? (await tryRecentRelease()) ?? (await tryLatestTag());
   }
 
-  React.useEffect(() => {
-    let active = true;
-    fetchLatestTag('lox-audioserver/lox-audioserver')
-      .then((tag) => {
-        if (!active) return;
-        const normalized = normalizeTag(tag);
-        if (normalized) {
-          setLatestCoreRelease(normalized);
-        }
-      })
-      .catch(() => {
-        // ignore
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   function normalizeVersion(input: string): { parts: number[] } | null {
     const trimmed = input.trim().replace(/^v/i, '');
     if (!trimmed) return null;
@@ -171,48 +169,56 @@ export default function SetupView(): JSX.Element {
     return 0;
   }
 
-  React.useEffect(() => {
-    let active = true;
-    fetchLatestTag('lox-audioserver/adminui')
-      .then((tag) => {
-        if (!active) return;
-        const normalized = normalizeTag(tag);
-        if (normalized) {
-          setLatestUiRelease(normalized);
-        }
-      })
-      .catch(() => {
-        // ignore
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
-  React.useEffect(() => {
-    let active = true;
-    const fetchLatest = async (pkg: string): Promise<void> => {
-      try {
-        const res = await fetch(`https://registry.npmjs.org/${encodeURIComponent(pkg)}`);
-        if (!res.ok) return;
-        const data = (await res.json()) as { 'dist-tags'?: { latest?: string }; description?: string };
-        const latest = data['dist-tags']?.latest;
-        if (!active) return;
-        if (latest) {
-          setComponentLatest((prev) => ({ ...prev, [pkg]: latest }));
-        }
-        if (data.description) {
-          setComponentDescriptions((prev) => ({ ...prev, [pkg]: data.description ?? '' }));
-        }
-      } catch {
-        // ignore
-      }
-    };
-    COMPONENT_PACKAGES.forEach((pkg) => void fetchLatest(pkg.name));
-    return () => {
-      active = false;
-    };
-  }, []);
+  const checkForUpdates = React.useCallback(async (): Promise<void> => {
+    if (updatesChecking) return;
+    setUpdatesChecking(true);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 3500);
+    try {
+      const [coreTag, uiTag] = await Promise.all([
+        fetchLatestTag('lox-audioserver/lox-audioserver', controller.signal),
+        fetchLatestTag('lox-audioserver/adminui', controller.signal),
+      ]);
+      const core = normalizeTag(coreTag);
+      const ui = normalizeTag(uiTag);
+      setLatestCoreRelease(core || null);
+      setLatestUiRelease(ui || null);
+
+      await Promise.all(
+        COMPONENT_PACKAGES.map(async (pkg) => {
+          try {
+            const res = await fetch(`https://registry.npmjs.org/${encodeURIComponent(pkg.name)}`, {
+              signal: controller.signal,
+              cache: 'no-store',
+            });
+            if (!res.ok) return;
+            const data = (await res.json()) as { 'dist-tags'?: { latest?: string }; description?: string };
+            const latest = data['dist-tags']?.latest;
+            if (latest) {
+              setComponentLatest((prev) => ({ ...prev, [pkg.name]: latest }));
+            }
+            if (data.description) {
+              setComponentDescriptions((prev) => ({ ...prev, [pkg.name]: data.description ?? '' }));
+            }
+          } catch {
+            // ignore
+          }
+        }),
+      );
+
+      setUpdatesCheckedAt(new Date().toISOString());
+    } catch {
+      pushAlert({
+        tone: 'warn',
+        title: 'Update check skipped',
+        message: 'Unable to reach update sources (offline or blocked).',
+      });
+    } finally {
+      window.clearTimeout(timer);
+      setUpdatesChecking(false);
+    }
+  }, [pushAlert, updatesChecking]);
 
   const pollStatus = React.useCallback(async (signal?: AbortSignal): Promise<void> => {
     try {
@@ -343,15 +349,19 @@ export default function SetupView(): JSX.Element {
     }>;
     const latest = feeds[feeds.length - 1];
     if (latest) {
-      pushAlert(latest);
+      pushAlert({
+        tone: latest.type,
+        title: latest.type === 'error' ? 'Action failed' : 'Done',
+        message: latest.message,
+      });
     }
   }, [favoritesPurgeFeedback, recentsPurgeFeedback, pushAlert]);
 
   if (loading) {
     return (
       <div className="setup-layout">
-        <div className="setup-shell setup-shell--placeholder">
-          <p className="setup-loading">Loading configuration…</p>
+        <div className="setup-shell panel setup-shell--placeholder">
+          <InlineState kind="loading" title="Loading configuration" message="Fetching current AudioServer configuration…" />
         </div>
       </div>
     );
@@ -359,8 +369,14 @@ export default function SetupView(): JSX.Element {
   if (error) {
     return (
       <div className="setup-layout">
-        <div className="setup-shell setup-shell--placeholder">
-          <p className="setup-error">{error}</p>
+        <div className="setup-shell panel setup-shell--placeholder">
+          <InlineState
+            kind="error"
+            title="Configuration unavailable"
+            message={error}
+            action={{ label: 'Connection wizard', onClick: () => window.dispatchEvent(new Event('lox:open-api-wizard')) }}
+            secondaryAction={{ label: 'Retry', onClick: () => void refreshConfig() }}
+          />
         </div>
       </div>
     );
@@ -400,10 +416,10 @@ export default function SetupView(): JSX.Element {
   const uptimeLabel = formatDuration(status?.uptime);
   const macIdTrimmed = macIdInput.trim();
   const macIdChanged = macIdTrimmed !== configuredMacId.trim();
-  const macIdValid = macIdTrimmed.length > 0;
+  const macIdValid = macIdTrimmed.length > 0 && /^[0-9a-fA-F]{12}$/.test(macIdTrimmed);
   const ipTrimmed = ipInput.trim();
   const ipChanged = ipTrimmed !== configuredIp.trim();
-  const ipValid = ipTrimmed.length > 0;
+  const ipValid = ipTrimmed.length > 0 && !/\s/.test(ipTrimmed);
   const coreOutdated =
     latestCoreRelease && versionLabel !== '—' && compareSemver(versionLabel, latestCoreRelease) === -1;
   const uiOutdated =
@@ -413,13 +429,26 @@ export default function SetupView(): JSX.Element {
     return latest ? compareSemver(pkg.current, latest) === -1 : false;
   });
   const hasUpdates = Boolean(coreOutdated || uiOutdated || componentOutdated);
+  const updatesCheckedLabel = updatesCheckedAt ? formatTimestamp(updatesCheckedAt) ?? updatesCheckedAt : 'Not checked yet';
 
   const updatesCard = (
-    <article className="setup-card">
+    <article className="setup-card card card--hover">
       <header>
         <div>
           <h3>Updates</h3>
-          <p>Installed vs latest versions for core services.</p>
+          <p>Installed vs latest versions for core services. External checks are opt-in.</p>
+        </div>
+        <div className="setup-update-actions">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => void checkForUpdates()}
+            disabled={updatesChecking}
+            title="Checks GitHub and npm for latest versions (optional)."
+          >
+            {updatesChecking ? 'Checking…' : 'Check for updates'}
+          </button>
+          <span className="setup-update-checked">{updatesCheckedLabel}</span>
         </div>
       </header>
       <div className="setup-update-table" role="table" aria-label="Update status">
@@ -530,7 +559,7 @@ export default function SetupView(): JSX.Element {
 
   return (
     <div className="setup-layout">
-      <section className="setup-shell">
+      <section className="setup-shell panel">
             <header className="setup-header">
               <div>
                 <p className="page-hero__eyebrow">AudioServer setup</p>
@@ -601,7 +630,7 @@ export default function SetupView(): JSX.Element {
               <button
                 key={tab.key}
                 type="button"
-                className={`setup-filter-chip${setupTab === tab.key ? ' is-active' : ''}`}
+                className={`chip chip--filter${setupTab === tab.key ? ' is-active' : ''}`}
                 onClick={() => setSetupTab(tab.key)}
                 role="tab"
                 aria-selected={setupTab === tab.key}
@@ -618,7 +647,7 @@ export default function SetupView(): JSX.Element {
         {setupTab === 'config' ? (
           <div className="setup-grid">
             <div className="setup-column">
-              <article className="setup-card">
+              <article className="setup-card card card--hover">
                 <header>
                   <h3>AudioServer config</h3>
                 </header>
@@ -694,29 +723,31 @@ export default function SetupView(): JSX.Element {
                         Sendspin group will still play in sync.
                       </p>
                     </div>
-                  <label className="setup-toggle">
-                    <span className="setup-toggle__label">Allow Mixed Groups</span>
-                    <input
-                      type="checkbox"
-                      checked={mixedGroupEnabled}
-                      disabled={groupsSaving}
-                      onChange={async (event) => {
-                        const next = event.target.checked;
-                        setMixedGroupEnabled(next);
-                        setGroupsSaving(true);
-                        try {
-                          await updateGroupsConfig(next);
-                          const fresh = (await getConfig()) as SetupConfig;
-                          setData(fresh);
-                        } catch (err) {
-                          setError(err instanceof Error ? err.message : String(err));
-                        } finally {
-                          setGroupsSaving(false);
-                        }
-                      }}
-                    />
-                    <span className="setup-toggle__control" aria-hidden="true" />
-                  </label>
+                    <div className="setup-toggle-list">
+                      <label className="setup-toggle">
+                        <span className="setup-toggle__label">Allow Mixed Groups</span>
+                        <input
+                          type="checkbox"
+                          checked={mixedGroupEnabled}
+                          disabled={groupsSaving}
+                          onChange={async (event) => {
+                            const next = event.target.checked;
+                            setMixedGroupEnabled(next);
+                            setGroupsSaving(true);
+                            try {
+                              await updateGroupsConfig(next);
+                              const fresh = (await getConfig()) as SetupConfig;
+                              setData(fresh);
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : String(err));
+                            } finally {
+                              setGroupsSaving(false);
+                            }
+                          }}
+                        />
+                        <span className="setup-toggle__control" aria-hidden="true" />
+                      </label>
+                    </div>
                   </div>
                 </div>
                 <div className="setup-subsection setup-subsection--full">
@@ -753,10 +784,14 @@ export default function SetupView(): JSX.Element {
                       type="button"
                       className="danger"
                       onClick={async () => {
-                        const ok = window.confirm?.(
-                          'This will reset the configuration to defaults. Continue?',
-                        );
-                        if (ok === false) return;
+                        const ok = await confirm({
+                          title: 'Clear configuration?',
+                          message: 'This will reset the configuration to defaults. Continue?',
+                          confirmLabel: 'Clear',
+                          cancelLabel: 'Cancel',
+                          tone: 'danger',
+                        });
+                        if (!ok) return;
                         try {
                           await clearServerConfig();
                           const fresh = (await getConfig()) as SetupConfig;
@@ -822,7 +857,7 @@ export default function SetupView(): JSX.Element {
         ) : setupTab === 'system' ? (
           <div className="setup-grid">
             <div className="setup-column">
-              <article className="setup-card">
+              <article className="setup-card card card--hover">
                 <header>
                   <div>
                     <h3>System services</h3>
@@ -830,7 +865,7 @@ export default function SetupView(): JSX.Element {
                   </div>
                 </header>
                 <div className="setup-system-grid">
-                  <div className="setup-system-panel">
+                  <div className="setup-system-panel card card--pad-sm">
                     <div className="setup-system-header">
                       <h4>Text-to-speech</h4>
                       <p>Select the provider used for spoken alerts and announcements.</p>
@@ -845,7 +880,7 @@ export default function SetupView(): JSX.Element {
                       TTS is automatically available for all zones; no extra setup is required.
                     </p>
                   </div>
-                  <div className="setup-system-panel">
+                  <div className="setup-system-panel card card--pad-sm">
                     <div className="setup-system-header">
                       <h4>Favorites & recently played</h4>
                       <p>
@@ -951,6 +986,13 @@ export default function SetupView(): JSX.Element {
                     setMacDirty(true);
                   }}
                 />
+                {macIdTrimmed.length === 0 ? (
+                  <p className="form-help">Leave empty to keep the auto-detected value.</p>
+                ) : macIdValid ? (
+                  <p className="form-help">Looks good.</p>
+                ) : (
+                  <p className="form-error">Enter exactly 12 hex characters (0-9, A-F) with no separators.</p>
+                )}
               </div>
               <div className="setup-actions">
                 <button
@@ -960,6 +1002,9 @@ export default function SetupView(): JSX.Element {
                 >
                   {macSaving ? 'Saving…' : 'Save'}
                 </button>
+                <span className={`form-status ${macIdChanged ? 'is-dirty' : 'is-saved'}`}>
+                  {macSaving ? 'Saving' : macIdChanged ? 'Unsaved changes' : 'Saved'}
+                </span>
                 <button
                   type="button"
                   className="secondary"
@@ -1043,6 +1088,13 @@ export default function SetupView(): JSX.Element {
                     setIpDirty(true);
                   }}
                 />
+                {ipTrimmed.length === 0 ? (
+                  <p className="form-help">Leave empty to keep the auto-detected value.</p>
+                ) : ipValid ? (
+                  <p className="form-help">Looks good.</p>
+                ) : (
+                  <p className="form-error">Enter a valid value without spaces.</p>
+                )}
               </div>
               <div className="setup-actions">
                 <button
@@ -1052,6 +1104,9 @@ export default function SetupView(): JSX.Element {
                 >
                   {ipSaving ? 'Saving…' : 'Save'}
                 </button>
+                <span className={`form-status ${ipChanged ? 'is-dirty' : 'is-saved'}`}>
+                  {ipSaving ? 'Saving' : ipChanged ? 'Unsaved changes' : 'Saved'}
+                </span>
                 <button
                   type="button"
                   className="secondary"

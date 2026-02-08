@@ -13,7 +13,7 @@ type AudioHeroProps = {
 
 export default function AudioHero({ stats }: AudioHeroProps): JSX.Element {
   return (
-    <header className="audio-hero">
+    <header className="audio-hero panel">
       <div className="audio-hero__copy">
         <p className="audio-eyebrow">Audio manager & Stream Engine</p>
         <h1>Live sessions</h1>
@@ -25,10 +25,14 @@ export default function AudioHero({ stats }: AudioHeroProps): JSX.Element {
       </div>
       <div className="audio-hero__stats">
         {stats.map((stat) => (
-          <div key={stat.label} className={`audio-hero__stat${stat.tone === 'muted' ? ' is-muted' : ''}`}>
-            <span className="audio-hero__stat-label">{stat.label}</span>
-            <span className="audio-hero__stat-value">{stat.value}</span>
-            {stat.sub ? <span className="audio-hero__stat-sub">{stat.sub}</span> : null}
+          <div
+            key={stat.label}
+            className={`audio-hero__stat data-row${stat.tone === 'muted' ? ' is-muted' : ''}`}
+          >
+            <span className="data-row__label">{stat.label}</span>
+            <span className="data-row__divider" aria-hidden="true" />
+            <span className="data-row__value">{stat.value}</span>
+            {stat.sub ? <span className="data-row__sub">{stat.sub}</span> : null}
           </div>
         ))}
       </div>

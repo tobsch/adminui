@@ -25,13 +25,13 @@ export default function ContentFilterBar({
   onChange,
 }: ContentFilterBarProps): JSX.Element {
   return (
-    <div className="content-filter-bar">
+    <div className="content-filter-bar toolbar">
       <div className="content-filter-actions" role="tablist" aria-label="Content sections">
         {FILTERS.map((filter) => (
           <button
             key={filter.key}
             type="button"
-            className={`content-filter-chip${contentFilter === filter.key ? ' is-active' : ''}`}
+            className={`chip chip--filter${contentFilter === filter.key ? ' is-active' : ''}`}
             onClick={() => onChange(filter.key)}
             role="tab"
             aria-selected={contentFilter === filter.key}

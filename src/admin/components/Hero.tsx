@@ -10,7 +10,6 @@ const APP_TITLE = 'lox-audioserver';
 export default function Hero(): JSX.Element {
   const [info, setInfo] = React.useState<StatusResponse | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [latestVersion, setLatestVersion] = React.useState<string | null>(null);
 
   const pollStatus = React.useCallback(async (signal?: AbortSignal): Promise<void> => {
     try {
@@ -26,26 +25,6 @@ export default function Hero(): JSX.Element {
 
   usePolling(pollStatus, { delay: 5000 });
 
-  React.useEffect(() => {
-    let active = true;
-    fetch('https://api.github.com/repos/lox-audioserver/lox-audioserver/releases/latest')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { tag_name?: string } | null) => {
-        if (!active) return;
-        const tag = data?.tag_name ?? '';
-        const normalized = normalizeVersion(tag);
-        if (normalized) {
-          setLatestVersion(normalized.raw);
-        }
-      })
-      .catch(() => {
-        // ignore; no update badge
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const status = React.useMemo((): { label: string; tone: StatusTone } => {
     if (error) return { label: 'Unavailable', tone: 'error' };
     if (!info) return { label: 'Connecting…', tone: 'warn' };
@@ -54,10 +33,6 @@ export default function Hero(): JSX.Element {
   }, [error, info]);
 
   const version = info?.version ?? null;
-  const updateAvailable =
-    version && latestVersion
-      ? compareSemver(version, latestVersion) === -1
-      : false;
   const uptime = formatUptime(info?.uptime);
   const name = info?.name ?? 'Unconfigured';
   const zoneCount = typeof info?.zones === 'number' ? info.zones : null;
@@ -87,16 +62,6 @@ export default function Hero(): JSX.Element {
             {APP_TITLE}
             <span className="hero-version">
               {version ? `v${version}` : 'Development build'}
-              {updateAvailable ? (
-                <a
-                  className="hero-version__badge"
-                  href={`https://github.com/lox-audioserver/lox-audioserver/releases/tag/v${latestVersion}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Update: v{latestVersion}
-                </a>
-              ) : null}
             </span>
             <a
               className="hero-github-badge"
@@ -134,27 +99,4 @@ export default function Hero(): JSX.Element {
 
     </div>
   );
-}
-
-function normalizeVersion(input: string): { raw: string; parts: number[] } | null {
-  const trimmed = input.trim().replace(/^v/i, '');
-  if (!trimmed) return null;
-  const parts = trimmed.split('.').map((part) => Number.parseInt(part.replace(/\D+.*$/, ''), 10));
-  if (parts.some((part) => Number.isNaN(part))) return null;
-  while (parts.length < 3) parts.push(0);
-  return { raw: trimmed, parts };
-}
-
-function compareSemver(current: string, latest: string): -1 | 0 | 1 {
-  const currentNorm = normalizeVersion(current);
-  const latestNorm = normalizeVersion(latest);
-  if (!currentNorm || !latestNorm) return 0;
-  const length = Math.max(currentNorm.parts.length, latestNorm.parts.length);
-  for (let i = 0; i < length; i += 1) {
-    const a = currentNorm.parts[i] ?? 0;
-    const b = latestNorm.parts[i] ?? 0;
-    if (a < b) return -1;
-    if (a > b) return 1;
-  }
-  return 0;
 }
