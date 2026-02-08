@@ -2790,6 +2790,20 @@
   grid-column: 1 / -1;
 }
 
+.content-bridge-form-grid .content-custom-radio-field--span {
+  grid-column: 1 / -1;
+}
+
+.content-bridge-form-grid .content-widevine-panel {
+  grid-column: 1 / -1;
+}
+
+.content-token-textarea {
+  min-height: 104px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  word-break: break-all;
+}
+
 .content-bridge-modal-body {
   display: flex;
   flex-direction: column;
@@ -2932,6 +2946,108 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
   margin-top: 0.5rem;
+}
+
+.content-widevine-panel {
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 0.95rem;
+  background: var(--surface-0);
+  box-shadow: 0 12px 28px -26px rgba(0, 0, 0, 0.3);
+}
+
+.content-widevine-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.content-widevine-title {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--color-text);
+}
+
+.content-widevine-subtitle {
+  margin-top: 0.25rem;
+  font-size: 0.84rem;
+  color: var(--color-subtle);
+  line-height: 1.35;
+}
+
+.content-widevine-details {
+  margin: 0.6rem 0 0;
+  padding-left: 1.2rem;
+  color: var(--color-subtle);
+  font-size: 0.84rem;
+}
+
+.content-widevine-grid {
+  margin-top: 0.75rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+
+.content-dropzone.content-dropzone--widevine {
+  margin: 0;
+  padding: 0.95rem 1rem;
+  border-radius: 12px;
+  border-style: solid;
+  background: #ffffff;
+}
+
+.content-dropzone.content-dropzone--widevine.is-selected {
+  border-color: rgba(15, 23, 42, 0.5);
+  box-shadow: 0 18px 40px -30px rgba(0, 0, 0, 0.35);
+}
+
+.content-dropzone.content-dropzone--widevine .content-dropzone__icon {
+  background: #3a4045;
+  color: #ffffff;
+  border-radius: 10px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.content-dropzone.content-dropzone--widevine .content-dropzone__title {
+  font-size: 0.95rem;
+}
+
+.content-widevine-badge {
+  margin-left: auto;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  background: rgba(15, 23, 42, 0.04);
+  color: rgba(15, 23, 42, 0.78);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.content-widevine-badge--ok {
+  border-color: rgba(58, 64, 69, 0.25);
+  background: rgba(58, 64, 69, 0.08);
+  color: rgba(15, 23, 42, 0.85);
+}
+
+.content-widevine-actions {
+  margin-top: 0.8rem;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 680px) {
+  .content-widevine-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 1200px) {

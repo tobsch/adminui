@@ -32,6 +32,12 @@ import type {
 } from '../services/contentApi';
 import { fetchAlertFiles, revertAlertFile as revertAlertFileApi, uploadAlertFile } from '../services/alertsApi';
 import type { AlertFile } from '../services/alertsApi';
+import {
+  fetchAppleMusicWidevineStatus,
+  uploadAppleMusicWidevineClientId,
+  uploadAppleMusicWidevinePrivateKey,
+  type AppleMusicWidevineStatus,
+} from '../services/appleMusicWidevineApi';
 import { useGlobalAlert } from '../components/GlobalAlert';
 import { useConfirm } from '../components/ConfirmDialog';
 import InlineState from '../components/InlineState';
@@ -900,6 +906,16 @@ export default function ContentView(): JSX.Element {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
+  const [appleMusicWidevineStatus, setAppleMusicWidevineStatus] = React.useState<AppleMusicWidevineStatus | null>(null);
+  const [appleMusicWidevineLoading, setAppleMusicWidevineLoading] = React.useState(false);
+  const [appleMusicPrivateKeyFile, setAppleMusicPrivateKeyFile] = React.useState<File | null>(null);
+  const [appleMusicClientIdFile, setAppleMusicClientIdFile] = React.useState<File | null>(null);
+  const [appleMusicWidevineUploading, setAppleMusicWidevineUploading] = React.useState(false);
+  const [appleMusicWidevineUploadedAt, setAppleMusicWidevineUploadedAt] = React.useState<{ privateKey: number; clientId: number }>({
+    privateKey: 0,
+    clientId: 0,
+  });
+
   const [radioState, dispatchRadio] = React.useReducer(radioReducer, initialRadioState);
   const [spotifyState, dispatchSpotify] = React.useReducer(spotifyReducer, initialSpotifyState);
   const setRadioState = React.useCallback((payload: RadioAction['payload']) => {
@@ -907,6 +923,18 @@ export default function ContentView(): JSX.Element {
   }, []);
   const setSpotifyState = React.useCallback((payload: SpotifyAction['payload']) => {
     dispatchSpotify({ type: 'update', payload });
+  }, []);
+
+  const refreshAppleMusicWidevine = React.useCallback(async (): Promise<void> => {
+    setAppleMusicWidevineLoading(true);
+    try {
+      const payload = await fetchAppleMusicWidevineStatus();
+      setAppleMusicWidevineStatus(payload);
+    } catch (err) {
+      setAppleMusicWidevineStatus({ ok: false, status: 'error', details: [err instanceof Error ? err.message : String(err)] });
+    } finally {
+      setAppleMusicWidevineLoading(false);
+    }
   }, []);
   const {
     username: radioUsername,
@@ -1283,6 +1311,57 @@ export default function ContentView(): JSX.Element {
     spotifyFeedback,
     storageError,
     storageFeedback,
+  ]);
+
+  React.useEffect(() => {
+    if (!bridgeModalOpen) return;
+    if (bridgeForm.provider !== 'applemusic') return;
+    void refreshAppleMusicWidevine();
+  }, [bridgeForm.provider, bridgeModalOpen, refreshAppleMusicWidevine]);
+
+  const uploadAppleMusicWidevineFiles = React.useCallback(async (): Promise<void> => {
+    if (appleMusicWidevineUploading) return;
+    if (!appleMusicPrivateKeyFile && !appleMusicClientIdFile) {
+      setSpotifyState({
+        bridgeFeedback: { type: 'error', message: 'Select private_key.pem and/or client_id.bin before uploading.' },
+      });
+      return;
+    }
+    setAppleMusicWidevineUploading(true);
+    try {
+      let status: AppleMusicWidevineStatus | null = null;
+      const now = Date.now();
+      if (appleMusicPrivateKeyFile) {
+        status = await uploadAppleMusicWidevinePrivateKey(appleMusicPrivateKeyFile);
+        setAppleMusicWidevineUploadedAt((prev) => ({ ...prev, privateKey: now }));
+      }
+      if (appleMusicClientIdFile) {
+        status = await uploadAppleMusicWidevineClientId(appleMusicClientIdFile);
+        setAppleMusicWidevineUploadedAt((prev) => ({ ...prev, clientId: now }));
+      }
+      if (status) {
+        setAppleMusicWidevineStatus(status);
+      }
+      // Always refresh after uploads to reflect missing/invalid remaining file(s).
+      await refreshAppleMusicWidevine();
+      setSpotifyState({
+        bridgeFeedback: { type: 'success', message: 'Widevine files uploaded.' },
+      });
+      setAppleMusicPrivateKeyFile(null);
+      setAppleMusicClientIdFile(null);
+    } catch (err) {
+      setSpotifyState({
+        bridgeFeedback: { type: 'error', message: err instanceof Error ? err.message : 'Widevine upload failed' },
+      });
+    } finally {
+      setAppleMusicWidevineUploading(false);
+    }
+  }, [
+    appleMusicClientIdFile,
+    appleMusicPrivateKeyFile,
+    appleMusicWidevineUploading,
+    refreshAppleMusicWidevine,
+    setSpotifyState,
   ]);
 
   const refreshLibraryCovers = React.useCallback(async (withLoading = false): Promise<void> => {
@@ -2396,6 +2475,36 @@ export default function ContentView(): JSX.Element {
         : radioValidationStatus === 'error'
           ? 'error'
           : 'idle';
+  const widevineStatus = appleMusicWidevineStatus?.status ?? 'error';
+  const widevineTone =
+    appleMusicWidevineLoading
+      ? 'idle'
+      : widevineStatus === 'valid'
+        ? 'active'
+        : widevineStatus === 'missing' || widevineStatus === 'invalid'
+          ? 'warn'
+          : widevineStatus === 'error'
+            ? 'error'
+            : 'idle';
+  const widevineLabel =
+    appleMusicWidevineLoading
+      ? 'Checking…'
+      : widevineStatus === 'valid'
+        ? 'Widevine ready'
+        : widevineStatus === 'missing'
+          ? 'Widevine missing files'
+          : widevineStatus === 'invalid'
+            ? 'Widevine files invalid'
+        : 'Widevine check failed';
+
+  const widevineFiles = appleMusicWidevineStatus?.files;
+  const formatBytes = (bytes: number): string => {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${Math.round((bytes / 1024) * 10) / 10} KB`;
+    return `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MB`;
+  };
+  const showUploadedBadge = (ts: number): boolean => ts > 0 && Date.now() - ts < 60_000;
   const visibleSpotifyAccounts = spotifyAccounts.filter(
     (account) =>
       resolveAccountKey(account) ||
@@ -4111,10 +4220,6 @@ export default function ContentView(): JSX.Element {
                 </div>
                 <div className="content-bridge-step content-bridge-step--form">
                   <span className="content-bridge-step-label">Step 2</span>
-                  <h5>Credentials</h5>
-                  <p className="content-body-copy content-body-copy--muted">
-                    Only fields required for the selected provider are shown.
-                  </p>
                   {bridgeForm.provider === 'musicassistant' && (
                     <div className="content-bridge-form-grid">
                       <div className="content-custom-radio-field">
@@ -4157,17 +4262,141 @@ export default function ContentView(): JSX.Element {
                   )}
                   {bridgeForm.provider === 'applemusic' && (
                     <div className="content-bridge-form-grid">
-                      <div className="content-custom-radio-field">
+                      <div className="content-custom-radio-field content-custom-radio-field--span">
                         <label htmlFor="bridge-usertoken">Media user token</label>
                         <p className="content-input-hint">Paste a token from your music.apple.com session.</p>
-                        <input
+                        <textarea
                           id="bridge-usertoken"
-                          type="text"
                           value={bridgeForm.userToken}
                           onChange={(e) => updateBridgeForm({ userToken: e.target.value })}
                           placeholder="Media user token"
                           autoComplete="off"
+                          autoCorrect="off"
+                          autoCapitalize="off"
+                          spellCheck={false}
+                          rows={4}
+                          className="content-token-textarea"
                         />
+                      </div>
+                      <div className="content-widevine-panel" role="group" aria-label="Widevine CDM setup">
+                        <div className="content-widevine-header">
+                          <div>
+                            <div className="content-widevine-title">Widevine CDM</div>
+                            <div className="content-widevine-subtitle">
+                              Required for Apple Music DRM playback. Stored locally under <code>data/widevine_cdm</code>.
+                            </div>
+                          </div>
+                          <span className={`content-status-pill tone-${widevineTone}`}>{widevineLabel}</span>
+                        </div>
+                        {appleMusicWidevineStatus?.details?.length ? (
+                          <ul className="content-widevine-details">
+                            {appleMusicWidevineStatus.details.map((detail) => (
+                              <li key={detail}>{detail}</li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        <div className="content-widevine-grid">
+                          <div
+                            className={`content-dropzone content-dropzone--widevine ${appleMusicPrivateKeyFile ? 'is-selected' : ''} ${appleMusicWidevineUploading ? 'is-disabled' : ''}`}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                (e.currentTarget.querySelector('input[type="file"]') as HTMLInputElement | null)?.click();
+                              }
+                            }}
+                            onClick={(e) => {
+                              (e.currentTarget.querySelector('input[type="file"]') as HTMLInputElement | null)?.click();
+                            }}
+                          >
+                            <input
+                              id="applemusic-private-key"
+                              type="file"
+                              accept=".pem"
+                              onChange={(e) => setAppleMusicPrivateKeyFile(e.target.files?.[0] ?? null)}
+                              disabled={appleMusicWidevineUploading}
+                            />
+                            <div className="content-dropzone__title">
+                              <span className="content-dropzone__icon" aria-hidden="true">
+                                PK
+                              </span>
+                              private_key.pem
+                              {appleMusicPrivateKeyFile ? <span className="content-widevine-badge">Selected</span> : null}
+                              {!appleMusicPrivateKeyFile && showUploadedBadge(appleMusicWidevineUploadedAt.privateKey)
+                                ? <span className="content-widevine-badge content-widevine-badge--ok">Uploaded</span>
+                                : null}
+                            </div>
+                            <div className="content-dropzone__meta">
+                              {appleMusicWidevineUploading
+                                ? 'Waiting…'
+                                : appleMusicPrivateKeyFile
+                                  ? appleMusicPrivateKeyFile.name
+                                  : widevineFiles?.privateKey?.present
+                                    ? `Stored (${formatBytes(widevineFiles.privateKey.bytes)})`
+                                    : 'Not stored'}
+                            </div>
+                            <div className="content-dropzone__hint">PEM</div>
+                          </div>
+                          <div
+                            className={`content-dropzone content-dropzone--widevine ${appleMusicClientIdFile ? 'is-selected' : ''} ${appleMusicWidevineUploading ? 'is-disabled' : ''}`}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                (e.currentTarget.querySelector('input[type="file"]') as HTMLInputElement | null)?.click();
+                              }
+                            }}
+                            onClick={(e) => {
+                              (e.currentTarget.querySelector('input[type="file"]') as HTMLInputElement | null)?.click();
+                            }}
+                          >
+                            <input
+                              id="applemusic-client-id"
+                              type="file"
+                              accept=".bin,application/octet-stream"
+                              onChange={(e) => setAppleMusicClientIdFile(e.target.files?.[0] ?? null)}
+                              disabled={appleMusicWidevineUploading}
+                            />
+                            <div className="content-dropzone__title">
+                              <span className="content-dropzone__icon" aria-hidden="true">
+                                CID
+                              </span>
+                              client_id.bin
+                              {appleMusicClientIdFile ? <span className="content-widevine-badge">Selected</span> : null}
+                              {!appleMusicClientIdFile && showUploadedBadge(appleMusicWidevineUploadedAt.clientId)
+                                ? <span className="content-widevine-badge content-widevine-badge--ok">Uploaded</span>
+                                : null}
+                            </div>
+                            <div className="content-dropzone__meta">
+                              {appleMusicWidevineUploading
+                                ? 'Waiting…'
+                                : appleMusicClientIdFile
+                                  ? appleMusicClientIdFile.name
+                                  : widevineFiles?.clientId?.present
+                                    ? `Stored (${formatBytes(widevineFiles.clientId.bytes)})`
+                                    : 'Not stored'}
+                            </div>
+                            <div className="content-dropzone__hint">BIN</div>
+                          </div>
+                        </div>
+                        <div className="content-widevine-actions">
+                          <button
+                            type="button"
+                            className="secondary"
+                            onClick={() => void refreshAppleMusicWidevine()}
+                            disabled={appleMusicWidevineLoading || appleMusicWidevineUploading}
+                          >
+                            Refresh status
+                          </button>
+                          <button
+                            type="button"
+                            className="primary"
+                            onClick={() => void uploadAppleMusicWidevineFiles()}
+                            disabled={appleMusicWidevineUploading || (!appleMusicPrivateKeyFile && !appleMusicClientIdFile)}
+                          >
+                            {appleMusicWidevineUploading ? 'Uploading…' : 'Upload files'}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}
