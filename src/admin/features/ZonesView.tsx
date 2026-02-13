@@ -886,7 +886,7 @@ export default function ZonesView(): JSX.Element {
                             <div className="zone-maintenance-controls">
                               <button
                                 type="button"
-                                className="btn btn--primary btn--compact"
+                                className="btn btn--danger-link btn--compact"
                                 onClick={() => void handleZoneFavoritesPurge(zone.id)}
                                 disabled={maintenance.favoritesPurge}
                               >
@@ -902,7 +902,7 @@ export default function ZonesView(): JSX.Element {
                             <div className="zone-maintenance-controls">
                               <button
                                 type="button"
-                                className="btn btn--primary btn--compact"
+                                className="btn btn--danger-link btn--compact"
                                 onClick={() => void handleZoneRecentsPurge(zone.id)}
                                 disabled={maintenance.recentsPurge}
                               >

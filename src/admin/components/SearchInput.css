@@ -10,9 +10,9 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  background: var(--surface-0);
+  background: var(--surface-1);
   min-height: var(--control-height);
 }
 
@@ -23,7 +23,7 @@
 }
 
 .search-input__icon {
-  color: rgba(15, 23, 42, 0.55);
+  color: var(--color-faint);
   width: 22px;
   height: 22px;
   display: inline-flex;
@@ -60,7 +60,7 @@
 .search-input__clear {
   border: none;
   background: transparent;
-  color: rgba(15, 23, 42, 0.55);
+  color: var(--color-faint);
   font-size: 1.35rem;
   cursor: pointer;
   line-height: 1;
@@ -74,7 +74,7 @@
 }
 
 .search-input__clear:hover:not(:disabled) {
-  background: rgba(15, 23, 42, 0.04);
+  background: var(--color-highlight);
   color: var(--color-text);
 }
 

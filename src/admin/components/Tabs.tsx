@@ -9,8 +9,8 @@ import {
 } from '../config/apiConfig';
 
 type TabKey = string;
-type UiDensity = 'dense' | 'comfortable';
-const DENSITY_STORAGE_KEY = 'lox.admin.density';
+type UiTheme = 'light' | 'dark';
+const THEME_STORAGE_KEY = 'lox.admin.theme';
 
 interface TabsProps {
   active: TabKey;
@@ -22,12 +22,12 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
   const [apiHost, setApiHost] = React.useState('');
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [hostHistory, setHostHistory] = React.useState<string[]>([]);
-  const [density, setDensity] = React.useState<UiDensity>(() => {
-    if (typeof document === 'undefined') return 'dense';
-    const stored = typeof window !== 'undefined' ? window.localStorage.getItem(DENSITY_STORAGE_KEY) : null;
-    if (stored === 'comfortable') return 'comfortable';
-    const current = document.documentElement.dataset.density;
-    return current === 'comfortable' ? 'comfortable' : 'dense';
+  const [theme, setTheme] = React.useState<UiTheme>(() => {
+    if (typeof document === 'undefined') return 'light';
+    const stored = typeof window !== 'undefined' ? window.localStorage.getItem(THEME_STORAGE_KEY) : null;
+    if (stored === 'dark' || stored === 'light') return stored;
+    const current = document.documentElement.dataset.theme;
+    return current === 'dark' ? 'dark' : 'light';
   });
   const accountRef = React.useRef<HTMLDivElement | null>(null);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
@@ -76,7 +76,7 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
 
   const accountDetail = apiHost || hostHistory[0] || 'Default';
   const menuHosts = apiHost ? [apiHost, ...hostHistory.filter((host) => host !== apiHost)] : hostHistory;
-  const densityLabel = density === 'dense' ? 'Compact' : 'Comfortable';
+  const themeLabel = theme === 'dark' ? 'Dark' : 'Light';
 
   return (
     <nav className="tabs" aria-label="Admin navigation">
@@ -255,20 +255,20 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
 	              type="button"
 	              className="tabs-account__menu-item tabs-account__menu-item--toggle"
 	              onClick={() => {
-	                const next: UiDensity = density === 'dense' ? 'comfortable' : 'dense';
-	                setDensity(next);
+	                const next: UiTheme = theme === 'dark' ? 'light' : 'dark';
+	                setTheme(next);
 	                try {
-	                  window.localStorage.setItem(DENSITY_STORAGE_KEY, next);
+	                  window.localStorage.setItem(THEME_STORAGE_KEY, next);
 	                } catch {
 	                  // ignore
 	                }
-	                document.documentElement.dataset.density = next;
+	                document.documentElement.dataset.theme = next;
 	              }}
 	              role="menuitem"
 	            >
 	              <span className="tabs-account__menu-left">
-	                <span className="tabs-account__menu-host">Density</span>
-	                <span className="tabs-account__menu-state">{densityLabel}</span>
+	                <span className="tabs-account__menu-host">Theme</span>
+	                <span className="tabs-account__menu-state">{themeLabel}</span>
 	              </span>
 	            </button>
 	          </div>

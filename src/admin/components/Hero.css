@@ -4,7 +4,7 @@ header.hero {
   position: relative;
   z-index: 1;
   color: var(--color-text);
-  background: #ffffff;
+  background: var(--surface-0);
   display: flex;
   flex-direction: column;
   isolation: isolate;
@@ -18,7 +18,7 @@ header.hero {
 
 header.hero.is-scrolled {
   border-bottom-color: var(--border);
-  box-shadow: 0 16px 30px -28px rgba(15, 23, 42, 0.45);
+  box-shadow: 0 16px 30px -28px rgba(0, 0, 0, 0.38);
 }
 
 @supports ((-webkit-backdrop-filter: blur(10px)) or (backdrop-filter: blur(10px))) {
@@ -65,6 +65,77 @@ header.hero::after {
   pointer-events: none;
 }
 
+:root[data-theme='light'] header.hero {
+  /*
+    Keep the overall site light, but make the Hero area match the dark aesthetic.
+    We scope token overrides to the header subtree so buttons/pills/tabs inherit it.
+  */
+  --surface-0: #111216;
+  --surface-1: #15171c;
+  --surface-2: #1c1f26;
+  --color-text: rgba(246, 246, 246, 0.96);
+  --color-subtle: rgba(246, 246, 246, 0.78);
+  --color-muted: rgba(246, 246, 246, 0.68);
+  --color-faint: rgba(246, 246, 246, 0.56);
+  --color-border: rgba(246, 246, 246, 0.16);
+  --color-border-strong: rgba(246, 246, 246, 0.26);
+  --color-border-soft: rgba(246, 246, 246, 0.12);
+  --border-whisper: rgba(246, 246, 246, 0.06);
+  --border-faint: rgba(246, 246, 246, 0.1);
+  --border-soft: var(--color-border-soft);
+  --border: var(--color-border);
+  --border-strong: var(--color-border-strong);
+  --border-input: rgba(246, 246, 246, 0.32);
+  --shadow-float: 0 26px 56px -44px rgba(0, 0, 0, 0.9);
+  border-bottom-color: rgba(246, 246, 246, 0.12);
+}
+
+:root[data-theme='light'] header.hero::before {
+  filter: grayscale(100%) saturate(0.14) contrast(1.05) brightness(0.8);
+  opacity: 0.64;
+}
+
+:root[data-theme='light'] header.hero::after {
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.08) 52%, rgba(0, 0, 0, 0) 100%),
+    radial-gradient(circle at 85% 85%, rgba(255, 255, 255, 0.1), transparent 58%),
+    linear-gradient(180deg, rgba(9, 12, 16, 0.12), rgba(9, 12, 16, 0.64));
+}
+
+:root[data-theme='light'] header.hero.is-scrolled::before {
+  opacity: 0.5;
+}
+
+:root[data-theme='light'] header.hero.is-scrolled::after {
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.06) 56%, rgba(0, 0, 0, 0) 100%),
+    radial-gradient(circle at 85% 85%, rgba(255, 255, 255, 0.12), transparent 58%),
+    linear-gradient(180deg, rgba(9, 12, 16, 0.08), rgba(9, 12, 16, 0.74));
+}
+
+:root[data-theme='dark'] header.hero {
+  border-bottom-color: rgba(233, 238, 246, 0.12);
+}
+
+:root[data-theme='dark'] header.hero::before {
+  filter: grayscale(100%) saturate(0.16) contrast(1.12) brightness(0.62);
+  opacity: 0.55;
+}
+
+:root[data-theme='dark'] header.hero::after {
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.34), rgba(0, 0, 0, 0.08) 52%, rgba(0, 0, 0, 0) 100%),
+    radial-gradient(circle at 85% 85%, rgba(255, 255, 255, 0.09), transparent 58%),
+    linear-gradient(180deg, rgba(9, 12, 16, 0.18), rgba(9, 12, 16, 0.62));
+}
+
+:root[data-theme='dark'] header.hero.is-scrolled::after {
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.48), rgba(0, 0, 0, 0.06) 56%, rgba(0, 0, 0, 0) 100%),
+    radial-gradient(circle at 85% 85%, rgba(255, 255, 255, 0.11), transparent 58%),
+    linear-gradient(180deg, rgba(9, 12, 16, 0.1), rgba(9, 12, 16, 0.74));
+}
+
 .hero-content {
   position: relative;
   z-index: 2;
@@ -97,7 +168,7 @@ header.hero::after {
   font-size: clamp(1.6rem, 2.6vw, 2.1rem);
   font-weight: 700;
   line-height: 1.1;
-  color: #1f2327;
+  color: var(--color-text);
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -116,7 +187,7 @@ header.hero::after {
   white-space: nowrap;
   padding: 0.15rem 0.55rem;
   border-radius: 999px;
-  background: #f1f1f1;
+  background: var(--surface-1);
   border: 1px solid var(--border-soft);
   text-transform: uppercase;
   line-height: 1;
@@ -150,7 +221,7 @@ header.hero::after {
   padding: 0.15rem 0.2rem;
   font-size: 0.82rem;
   font-weight: 600;
-  color: rgba(29, 35, 42, 0.75);
+  color: var(--color-muted);
   background: transparent;
   letter-spacing: 0.01em;
 }
@@ -163,8 +234,16 @@ header.hero::after {
   background: rgba(29, 35, 42, 0.35);
 }
 
+:root[data-theme='dark'] .hero-pill::before {
+  background: rgba(233, 238, 246, 0.32);
+}
+
 .hero-pill--success::before {
   background: #3a4045;
+}
+
+:root[data-theme='dark'] .hero-pill--success::before {
+  background: rgba(233, 238, 246, 0.6);
 }
 
 .hero-pill--warn::before {
@@ -250,15 +329,35 @@ header.hero::after {
   height: 0.8rem;
 }
 
+:root[data-theme='dark'] .hero-github-badge {
+  background: rgba(15, 20, 27, 0.72);
+  border-color: rgba(233, 238, 246, 0.22);
+}
+
+:root[data-theme='light'] header.hero .hero-github-badge {
+  /* Light theme can render a dark hero; keep the GitHub pill readable there. */
+  background: rgba(15, 16, 18, 0.72);
+  border-color: rgba(246, 246, 246, 0.22);
+}
+
 .hero-github-badge:hover {
   border-color: rgba(29, 35, 42, 0.6);
   box-shadow: none;
   transform: translateY(1px);
 }
 
+:root[data-theme='dark'] .hero-github-badge:hover {
+  border-color: rgba(233, 238, 246, 0.36);
+}
+
+:root[data-theme='light'] header.hero .hero-github-badge:hover {
+  border-color: rgba(246, 246, 246, 0.36);
+}
+
 .hero-github-badge:focus-visible {
-  outline: 2px solid rgba(29, 35, 42, 0.6);
+  outline: var(--ring-outline);
   outline-offset: 3px;
+  box-shadow: var(--ring);
 }
 
 .hero-github-badge__label {
@@ -292,6 +391,10 @@ header.hero::after {
   background: rgba(29, 35, 42, 0.35);
 }
 
+:root[data-theme='dark'] .hero-meta-block--status dd::before {
+  background: rgba(233, 238, 246, 0.32);
+}
+
 .hero-meta-block--success dd::before {
   background: var(--color-success);
 }
@@ -314,7 +417,7 @@ header.hero::after {
   font-size: 0.7rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: rgba(29, 35, 42, 0.5);
+  color: var(--color-faint);
   margin: 0;
 }
 
@@ -322,14 +425,14 @@ header.hero::after {
   margin: 0;
   font-size: 0.98rem;
   font-weight: 600;
-  color: #1f2327;
+  color: var(--color-text);
 }
 
 .hero-meta-grid .hero-meta-block + .hero-meta-block::before {
   content: '';
   width: 1px;
   height: 16px;
-  background: rgba(29, 35, 42, 0.12);
+  background: var(--border);
   align-self: center;
 }
 
@@ -337,9 +440,9 @@ header.hero::after {
   margin-top: 0.6rem;
   padding: 0.65rem 0.8rem;
   border-radius: var(--radius-md);
-  background: rgba(29, 35, 42, 0.08);
+  background: var(--color-highlight);
   border: 1px solid var(--border-strong);
-  color: #1d232a;
+  color: var(--color-text);
   font-size: 0.95rem;
   max-width: 520px;
 }

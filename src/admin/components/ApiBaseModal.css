@@ -49,7 +49,7 @@
 
 .api-modal {
   width: min(480px, 92vw);
-  background: #ffffff;
+  background: var(--surface-0);
   border-radius: var(--radius-xl);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-float);
@@ -90,7 +90,7 @@
 }
 
 .api-modal__close:hover:not(:disabled) {
-  background: #ffffff;
+  background: var(--surface-0);
   border-color: rgba(29, 35, 42, 0.25);
 }
 

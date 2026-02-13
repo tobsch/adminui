@@ -18,12 +18,27 @@ if (!root) {
   throw new Error('Unable to find admin root element');
 }
 
-// Admin density: default to `dense`, but allow user preference via localStorage.
+// Theme: allow switching between light/dark, persisted in localStorage.
+// Apply as early as possible to avoid a flash of the wrong theme.
 if (typeof document !== 'undefined') {
-  const key = 'lox.admin.density';
+  const key = 'lox.admin.theme';
   const stored = typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
-  const density = stored === 'comfortable' ? 'comfortable' : 'dense';
-  document.documentElement.dataset.density = density;
+  const prefersDark =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const theme = stored === 'dark' || stored === 'light' ? stored : prefersDark ? 'dark' : 'light';
+  document.documentElement.dataset.theme = theme;
+}
+
+// Admin density: compact-only (historically called `dense`).
+if (typeof document !== 'undefined') {
+  document.documentElement.dataset.density = 'dense';
+  try {
+    window.localStorage.removeItem('lox.admin.density');
+  } catch {
+    // ignore
+  }
 }
 
 ReactDOM.createRoot(root).render(

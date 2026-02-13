@@ -15,7 +15,7 @@
 
 .confirm-dialog {
   width: min(520px, 92vw);
-  background: #ffffff;
+  background: var(--surface-0);
   border-radius: var(--radius-xl);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-float);

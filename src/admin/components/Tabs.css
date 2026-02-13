@@ -14,12 +14,44 @@
   animation: none;
 }
 
+:root {
+  /* Tabs overlay defaults (light theme). */
+  --tabs-overlay-rest: rgba(160, 160, 160, 0.42);
+  --tabs-overlay-scrolled: rgba(255, 255, 255, 0.78);
+  --tabs-overlay-scrolled-blur: rgba(255, 255, 255, 0.7);
+  --tabs-fade-rest: rgba(160, 160, 160, 0.64);
+  --tabs-fade-scrolled: rgba(255, 255, 255, 0.7);
+  --tabs-tab-color: rgba(29, 35, 42, 0.7);
+  --tabs-account-color: rgba(29, 35, 42, 0.72);
+}
+
+:root[data-theme='dark'] {
+  --tabs-overlay-rest: rgba(0, 0, 0, 0.24);
+  --tabs-overlay-scrolled: rgba(9, 12, 16, 0.78);
+  --tabs-overlay-scrolled-blur: rgba(9, 12, 16, 0.66);
+  --tabs-fade-rest: rgba(0, 0, 0, 0.62);
+  --tabs-fade-scrolled: rgba(9, 12, 16, 0.7);
+  --tabs-tab-color: rgba(246, 246, 246, 0.68);
+  --tabs-account-color: rgba(246, 246, 246, 0.72);
+}
+
+/* Light theme can still render a dark Hero; keep Tabs identical to dark while inside the Hero header. */
+:root[data-theme='light'] header.hero {
+  --tabs-overlay-rest: rgba(0, 0, 0, 0.24);
+  --tabs-overlay-scrolled: rgba(9, 12, 16, 0.78);
+  --tabs-overlay-scrolled-blur: rgba(9, 12, 16, 0.66);
+  --tabs-fade-rest: rgba(0, 0, 0, 0.62);
+  --tabs-fade-scrolled: rgba(9, 12, 16, 0.7);
+  --tabs-tab-color: rgba(246, 246, 246, 0.68);
+  --tabs-account-color: rgba(246, 246, 246, 0.72);
+}
+
 .tabs::before {
   content: '';
   position: absolute;
   inset: 0;
   /* Subtle overlay so the hero wallpaper shows through. */
-  background: rgba(160, 160, 160, 0.42);
+  background: var(--tabs-overlay-rest);
   border: none;
   border-radius: 0;
   z-index: 0;
@@ -34,31 +66,31 @@
   }
 
   .tabs__inner::before {
-    background: linear-gradient(90deg, rgba(160, 160, 160, 0.58), rgba(160, 160, 160, 0));
+    background: linear-gradient(90deg, var(--tabs-fade-rest), transparent);
   }
 
   .tabs__inner::after {
-    background: linear-gradient(270deg, rgba(160, 160, 160, 0.58), rgba(160, 160, 160, 0));
+    background: linear-gradient(270deg, var(--tabs-fade-rest), transparent);
   }
 }
 
 .hero.is-scrolled .tabs::before {
-  background: rgba(255, 255, 255, 0.78);
+  background: var(--tabs-overlay-scrolled);
 }
 
 @supports ((-webkit-backdrop-filter: blur(10px)) or (backdrop-filter: blur(10px))) {
   .hero.is-scrolled .tabs::before {
-    background: rgba(255, 255, 255, 0.7);
+    background: var(--tabs-overlay-scrolled-blur);
     -webkit-backdrop-filter: blur(10px) saturate(120%);
     backdrop-filter: blur(10px) saturate(120%);
   }
 
   .hero.is-scrolled .tabs__inner::before {
-    background: linear-gradient(90deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0));
+    background: linear-gradient(90deg, var(--tabs-fade-scrolled), transparent);
   }
 
   .hero.is-scrolled .tabs__inner::after {
-    background: linear-gradient(270deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0));
+    background: linear-gradient(270deg, var(--tabs-fade-scrolled), transparent);
   }
 }
 
@@ -90,12 +122,14 @@
 
 .tabs__inner::before {
   left: 0;
-  background: linear-gradient(90deg, rgba(160, 160, 160, 0.64), rgba(160, 160, 160, 0));
+  background: linear-gradient(90deg, var(--tabs-fade-rest), transparent);
 }
 
 .tabs__inner::after {
-  left: calc(100% - var(--tabs-account-space));
-  background: linear-gradient(270deg, rgba(160, 160, 160, 0.64), rgba(160, 160, 160, 0));
+  left: auto;
+  /* Avoid "double overlay" under the account block (prevents a visible color jump on the right). */
+  right: var(--tabs-account-space);
+  background: linear-gradient(270deg, var(--tabs-fade-rest), transparent);
 }
 
 .tabs ul {
@@ -126,7 +160,7 @@
   border-radius: 999px;
   font-size: 0.78rem;
   font-weight: 600;
-  color: rgba(29, 35, 42, 0.7);
+  color: var(--tabs-tab-color);
   cursor: pointer;
   transition: color 0.15s ease, background 0.2s ease;
   box-shadow: none;
@@ -152,6 +186,10 @@
   .tabs__inner {
     justify-content: flex-start;
     padding-right: 0;
+  }
+
+  .tabs__inner::after {
+    right: 0;
   }
 
   .tabs ul {
@@ -209,7 +247,7 @@
   background: transparent;
   box-shadow: none;
   font-size: 0.78rem;
-  color: rgba(29, 35, 42, 0.72);
+  color: var(--tabs-account-color);
   min-height: 42px;
   white-space: nowrap;
   position: absolute;
@@ -240,9 +278,25 @@
   background: rgba(29, 35, 42, 0.06);
 }
 
+:root[data-theme='dark'] .tabs-account__trigger:hover {
+  background: rgba(233, 238, 246, 0.08);
+}
+
+:root[data-theme='light'] header.hero .tabs-account__trigger:hover {
+  background: rgba(246, 246, 246, 0.08);
+}
+
 .tabs-account__trigger:focus-visible {
   outline: 2px solid rgba(29, 35, 42, 0.25);
   outline-offset: 3px;
+}
+
+:root[data-theme='dark'] .tabs-account__trigger:focus-visible {
+  outline-color: rgba(233, 238, 246, 0.28);
+}
+
+:root[data-theme='light'] header.hero .tabs-account__trigger:focus-visible {
+  outline-color: rgba(246, 246, 246, 0.28);
 }
 
 .tabs-account__menu-sep {
@@ -275,6 +329,14 @@
   background-size: contain;
 }
 
+:root[data-theme='dark'] .tabs-account__avatar i {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' viewBox='0 0 24 24'><circle cx='12' cy='12' r='9' stroke='%23d7dde7' stroke-width='1.6'/><circle cx='12' cy='9.2' r='3.1' stroke='%23d7dde7' stroke-width='1.6'/><path d='M6.5 18.1c1.6-2.1 4-3.2 5.5-3.2s3.9 1.1 5.5 3.2' stroke='%23d7dde7' stroke-width='1.6' stroke-linecap='round'/></svg>");
+}
+
+:root[data-theme='light'] header.hero .tabs-account__avatar i {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' viewBox='0 0 24 24'><circle cx='12' cy='12' r='9' stroke='%23f6f6f6' stroke-width='1.6'/><circle cx='12' cy='9.2' r='3.1' stroke='%23f6f6f6' stroke-width='1.6'/><path d='M6.5 18.1c1.6-2.1 4-3.2 5.5-3.2s3.9 1.1 5.5 3.2' stroke='%23f6f6f6' stroke-width='1.6' stroke-linecap='round'/></svg>");
+}
+
 .tabs-account__meta {
   display: flex;
   flex-direction: column;
@@ -300,6 +362,14 @@
   line-height: 1;
 }
 
+:root[data-theme='dark'] .tabs-account__role {
+  color: rgba(233, 238, 246, 0.5);
+}
+
+:root[data-theme='light'] header.hero .tabs-account__role {
+  color: rgba(246, 246, 246, 0.5);
+}
+
 .tabs-account__menu {
   position: absolute;
   top: calc(100% + 0.5rem);
@@ -316,6 +386,14 @@
   z-index: 5;
 }
 
+:root[data-theme='dark'] .tabs-account__menu {
+  background: rgba(15, 20, 27, 0.96);
+}
+
+:root[data-theme='light'] header.hero .tabs-account__menu {
+  background: rgba(15, 16, 18, 0.96);
+}
+
 .tabs-account__menu-row {
   display: flex;
   align-items: center;
@@ -330,6 +408,14 @@
   letter-spacing: 0.03em;
   color: rgba(29, 35, 42, 0.45);
   padding: 0.3rem 0.5rem 0.2rem;
+}
+
+:root[data-theme='dark'] .tabs-account__menu-title {
+  color: rgba(233, 238, 246, 0.45);
+}
+
+:root[data-theme='light'] header.hero .tabs-account__menu-title {
+  color: rgba(246, 246, 246, 0.45);
 }
 
 .tabs-account__menu-item {
@@ -351,13 +437,37 @@
   gap: 0.5rem;
 }
 
+:root[data-theme='dark'] .tabs-account__menu-item {
+  color: rgba(233, 238, 246, 0.78);
+}
+
+:root[data-theme='light'] header.hero .tabs-account__menu-item {
+  color: rgba(246, 246, 246, 0.78);
+}
+
 .tabs-account__menu-item:hover {
   background: rgba(29, 35, 42, 0.06);
+}
+
+:root[data-theme='dark'] .tabs-account__menu-item:hover {
+  background: rgba(233, 238, 246, 0.08);
+}
+
+:root[data-theme='light'] header.hero .tabs-account__menu-item:hover {
+  background: rgba(246, 246, 246, 0.08);
 }
 
 .tabs-account__menu-item.is-active {
   font-weight: 600;
   color: rgba(29, 35, 42, 0.9);
+}
+
+:root[data-theme='dark'] .tabs-account__menu-item.is-active {
+  color: rgba(233, 238, 246, 0.9);
+}
+
+:root[data-theme='light'] header.hero .tabs-account__menu-item.is-active {
+  color: rgba(246, 246, 246, 0.92);
 }
 
 .tabs-account__menu-item--action {
@@ -374,9 +484,25 @@
   justify-content: flex-start;
 }
 
+:root[data-theme='dark'] .tabs-account__menu-item--action {
+  color: rgba(233, 238, 246, 0.6);
+}
+
+:root[data-theme='light'] header.hero .tabs-account__menu-item--action {
+  color: rgba(246, 246, 246, 0.62);
+}
+
 .tabs-account__menu-item--action:hover {
   background: transparent;
   color: rgba(29, 35, 42, 0.78);
+}
+
+:root[data-theme='dark'] .tabs-account__menu-item--action:hover {
+  color: rgba(233, 238, 246, 0.78);
+}
+
+:root[data-theme='light'] header.hero .tabs-account__menu-item--action:hover {
+  color: rgba(246, 246, 246, 0.82);
 }
 
 .tabs-account__menu-item--action .tabs-account__menu-host {
@@ -413,6 +539,16 @@
   border-radius: 999px;
 }
 
+:root[data-theme='dark'] .tabs-account__menu-state {
+  color: rgba(233, 238, 246, 0.52);
+  background: rgba(233, 238, 246, 0.08);
+}
+
+:root[data-theme='light'] header.hero .tabs-account__menu-state {
+  color: rgba(246, 246, 246, 0.52);
+  background: rgba(246, 246, 246, 0.08);
+}
+
 .tabs-account__menu-remove {
   border: none;
   background: transparent;
@@ -447,6 +583,13 @@
   color: rgba(29, 35, 42, 0.55);
 }
 
+:root[data-theme='dark'] .tabs-account__menu-empty {
+  color: rgba(233, 238, 246, 0.58);
+}
+
+:root[data-theme='light'] header.hero .tabs-account__menu-empty {
+  color: rgba(246, 246, 246, 0.6);
+}
 @media (max-width: 640px) {
   .tabs-account {
     width: 100%;
