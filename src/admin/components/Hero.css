@@ -437,14 +437,8 @@ header.hero::after {
 }
 
 .hero-error {
-  margin-top: 0.6rem;
-  padding: 0.65rem 0.8rem;
-  border-radius: var(--radius-md);
-  background: var(--color-highlight);
-  border: 1px solid var(--border-strong);
-  color: var(--color-text);
-  font-size: 0.95rem;
-  max-width: 520px;
+  /* Status errors are shown as a GlobalAlert toast, not inside the hero. */
+  display: none;
 }
 
 @keyframes hero-fade {

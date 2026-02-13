@@ -3,6 +3,7 @@ import './Hero.css';
 import { fetchStatus, StatusResponse } from '../services/statusApi';
 import { usePolling } from '../hooks/usePolling';
 import { formatUptime } from '../utils/format';
+import { useGlobalAlert } from './GlobalAlert';
 
 type StatusTone = 'success' | 'warn' | 'error' | 'muted';
 const APP_TITLE = 'lox-audioserver';
@@ -10,6 +11,8 @@ const APP_TITLE = 'lox-audioserver';
 export default function Hero(): JSX.Element {
   const [info, setInfo] = React.useState<StatusResponse | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const { push: pushAlert } = useGlobalAlert();
+  const lastPushedErrorRef = React.useRef<string | null>(null);
 
   const pollStatus = React.useCallback(async (signal?: AbortSignal): Promise<void> => {
     try {
@@ -24,6 +27,15 @@ export default function Hero(): JSX.Element {
   }, []);
 
   usePolling(pollStatus, { delay: 5000 });
+  React.useEffect(() => {
+    if (!error) {
+      lastPushedErrorRef.current = null;
+      return;
+    }
+    if (lastPushedErrorRef.current === error) return;
+    lastPushedErrorRef.current = error;
+    pushAlert({ tone: 'error', title: 'Status error', message: error });
+  }, [error, pushAlert]);
 
   const status = React.useMemo((): { label: string; tone: StatusTone } => {
     if (error) return { label: 'Unavailable', tone: 'error' };
@@ -93,8 +105,6 @@ export default function Hero(): JSX.Element {
             <dd>{status.label}</dd>
           </div>
         </div>
-
-        {error && <div className="hero-error">Status error: {error}</div>}
       </div>
 
     </div>
