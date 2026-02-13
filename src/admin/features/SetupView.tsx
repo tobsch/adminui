@@ -6,6 +6,7 @@ import {
   getConfig,
   importServerConfig,
   reinitializeServer,
+  updateAudioServerAlertPreDelayMs,
   updateAudioServerIp,
   updateAudioServerMacId,
   updateGroupsConfig,
@@ -15,9 +16,9 @@ import { usePolling } from '../hooks/usePolling';
 import { useGlobalAlert } from '../components/GlobalAlert';
 import { useConfirm } from '../components/ConfirmDialog';
 import InlineState from '../components/InlineState';
-import { purgeFavorites, purgeRecents } from '../services/zonesApi';
 import type { RootConfig } from '../types/config';
 import { formatDuration, formatTimestamp } from '../utils/format';
+import AlertsManager from './alerts/AlertsManager';
 
 type SetupConfig = {
   config: RootConfig;
@@ -37,7 +38,7 @@ const COMPONENT_PACKAGES = [
 
 const SETUP_TABS: Array<{ key: SetupTabKey; label: string }> = [
   { key: 'config', label: 'Config' },
-  { key: 'system', label: 'System services' },
+  { key: 'system', label: 'Alert engine' },
   { key: 'updates', label: 'Updates' },
 ];
 
@@ -67,16 +68,9 @@ export default function SetupView(): JSX.Element {
   const [updatesChecking, setUpdatesChecking] = React.useState(false);
   const [updatesCheckedAt, setUpdatesCheckedAt] = React.useState<string | null>(null);
   const [setupTab, setSetupTab] = React.useState<SetupTabKey>('config');
-  const [favoritesPurging, setFavoritesPurging] = React.useState(false);
-  const [recentsPurging, setRecentsPurging] = React.useState(false);
-  const [favoritesPurgeFeedback, setFavoritesPurgeFeedback] = React.useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
-  const [recentsPurgeFeedback, setRecentsPurgeFeedback] = React.useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
+  const [alertsPreDelayInput, setAlertsPreDelayInput] = React.useState('');
+  const [alertsPreDelayDirty, setAlertsPreDelayDirty] = React.useState(false);
+  const [alertsPreDelaySaving, setAlertsPreDelaySaving] = React.useState(false);
   const { push: pushAlert } = useGlobalAlert();
   const { confirm } = useConfirm();
 
@@ -278,6 +272,9 @@ export default function SetupView(): JSX.Element {
   const configuredMacId = data?.config?.system?.audioserver?.macId ?? '';
   const configuredIp = data?.config?.system?.audioserver?.ip ?? '';
   const mixedGroupConfigured = data?.config?.groups?.mixedGroupEnabled;
+  const configuredAlertsPreDelayMs = Number.isFinite(data?.config?.system?.audioserver?.alertPreDelayMs)
+    ? Math.max(0, Math.floor(Number(data?.config?.system?.audioserver?.alertPreDelayMs)))
+    : 0;
 
   React.useEffect(() => {
     if (!macDirty) {
@@ -297,39 +294,19 @@ export default function SetupView(): JSX.Element {
     }
   }, [mixedGroupConfigured]);
 
-  const handleFavoritesPurge = async (): Promise<void> => {
-    if (favoritesPurging) return;
-    setFavoritesPurging(true);
-    setFavoritesPurgeFeedback(null);
-    try {
-      await purgeFavorites();
-      setFavoritesPurgeFeedback({ type: 'success', message: 'Favorites purged for all zones' });
-    } catch (err) {
-      setFavoritesPurgeFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to purge favorites',
-      });
-    } finally {
-      setFavoritesPurging(false);
-    }
-  };
+  React.useEffect(() => {
+    if (alertsPreDelayDirty) return;
+    setAlertsPreDelayInput(String(configuredAlertsPreDelayMs));
+  }, [alertsPreDelayDirty, configuredAlertsPreDelayMs]);
 
-  const handleRecentsPurge = async (): Promise<void> => {
-    if (recentsPurging) return;
-    setRecentsPurging(true);
-    setRecentsPurgeFeedback(null);
-    try {
-      await purgeRecents();
-      setRecentsPurgeFeedback({ type: 'success', message: 'Recently played entries purged' });
-    } catch (err) {
-      setRecentsPurgeFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to purge recently played history',
-      });
-    } finally {
-      setRecentsPurging(false);
-    }
-  };
+  const parsedAlertsPreDelayMs =
+    alertsPreDelayInput.trim() === '' ? Number.NaN : Number(alertsPreDelayInput);
+  const alertsPreDelayValid =
+    Number.isFinite(parsedAlertsPreDelayMs) &&
+    Number.isInteger(parsedAlertsPreDelayMs) &&
+    parsedAlertsPreDelayMs >= 0;
+  const alertsPreDelayChanged =
+    alertsPreDelayValid && parsedAlertsPreDelayMs !== configuredAlertsPreDelayMs;
 
   const isPaired = Boolean(status?.paired);
 
@@ -341,21 +318,6 @@ export default function SetupView(): JSX.Element {
       window.dispatchEvent(new Event('lox:open-api-wizard'));
     }
   }, [isPaired, statusLoading]);
-
-  React.useEffect(() => {
-    const feeds = [favoritesPurgeFeedback, recentsPurgeFeedback].filter(Boolean) as Array<{
-      type: 'success' | 'error';
-      message: string;
-    }>;
-    const latest = feeds[feeds.length - 1];
-    if (latest) {
-      pushAlert({
-        tone: latest.type,
-        title: latest.type === 'error' ? 'Action failed' : 'Done',
-        message: latest.message,
-      });
-    }
-  }, [favoritesPurgeFeedback, recentsPurgeFeedback, pushAlert]);
 
   if (loading) {
     return (
@@ -860,8 +822,8 @@ export default function SetupView(): JSX.Element {
               <article className="setup-card card card--hover">
                 <header>
                   <div>
-                    <h3>System services</h3>
-                    <p>Voice announcements, per-zone storage, and maintenance tools.</p>
+                    <h3>Alert engine</h3>
+                    <p>Text-to-speech and the built-in alert sound files used by the AudioServer.</p>
                   </div>
                 </header>
                 <div className="setup-system-grid">
@@ -882,33 +844,66 @@ export default function SetupView(): JSX.Element {
                   </div>
                   <div className="setup-system-panel card card--pad-sm">
                     <div className="setup-system-header">
-                      <h4>Favorites & recently played</h4>
-                      <p>
-                        Zone favorites and history are stored locally per AudioServer zone to mirror Loxone’s behavior.
-                        Controls will hook into those stores directly.
-                      </p>
+                      <h4>Alert settings</h4>
+                      <p>Timing and playback behaviour for built-in alerts.</p>
                     </div>
-                    <p className="setup-system-copy">
-                      Use the purge actions below to clear favorites or recently played history for all zones.
-                    </p>
+                    <div className="setup-form">
+                      <div className="form-control">
+                        <label htmlFor="setup-alerts-predelay">Alerts pre-delay (ms)</label>
+                        <input
+                          id="setup-alerts-predelay"
+                          type="number"
+                          min={0}
+                          step={50}
+                          inputMode="numeric"
+                          value={alertsPreDelayInput}
+                          disabled={alertsPreDelaySaving}
+                          onChange={(event) => {
+                            setAlertsPreDelayInput(event.target.value);
+                            setAlertsPreDelayDirty(true);
+                          }}
+                        />
+                        <p className="setup-card__hint">Adds a fixed delay before starting an alert. Set to 0 to disable.</p>
+                        {!alertsPreDelayValid && alertsPreDelayDirty ? (
+                          <p className="setup-card__hint">Enter a whole number of milliseconds (0 or higher).</p>
+                        ) : null}
+                      </div>
+                    </div>
                     <div className="setup-system-actions">
                       <button
                         type="button"
-                        className="secondary"
-                        onClick={handleFavoritesPurge}
-                        disabled={favoritesPurging}
+                        className="primary"
+                        disabled={!alertsPreDelayChanged || alertsPreDelaySaving}
+                        onClick={async () => {
+                          if (!alertsPreDelayValid) return;
+                          setAlertsPreDelaySaving(true);
+                          try {
+                            await updateAudioServerAlertPreDelayMs(parsedAlertsPreDelayMs);
+                            const fresh = (await getConfig()) as SetupConfig;
+                            setData(fresh);
+                            setAlertsPreDelayDirty(false);
+                            pushAlert({
+                              tone: 'success',
+                              title: 'Saved',
+                              message: 'Alert settings updated.',
+                            });
+                          } catch (err) {
+                            pushAlert({
+                              tone: 'error',
+                              title: 'Save failed',
+                              message: err instanceof Error ? err.message : 'Failed to update alert settings',
+                            });
+                          } finally {
+                            setAlertsPreDelaySaving(false);
+                          }
+                        }}
                       >
-                        {favoritesPurging ? 'Purging…' : 'Purge favorites'}
-                      </button>
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={handleRecentsPurge}
-                        disabled={recentsPurging}
-                      >
-                        {recentsPurging ? 'Purging…' : 'Purge recently played'}
+                        {alertsPreDelaySaving ? 'Saving…' : 'Save'}
                       </button>
                     </div>
+                  </div>
+                  <div className="setup-system-panel setup-system-panel--wide card card--pad-sm">
+                    <AlertsManager />
                   </div>
                 </div>
               </article>
