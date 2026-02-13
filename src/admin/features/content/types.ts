@@ -3,5 +3,4 @@ export type ContentFilterKey =
   | 'library'
   | 'spotify'
   | 'linein'
-  | 'custom'
-  | 'alerts';
+  | 'custom';

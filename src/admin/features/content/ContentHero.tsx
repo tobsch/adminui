@@ -21,7 +21,7 @@ export default function ContentHero({
         <p className="page-hero__eyebrow">AudioServer sources</p>
         <h1 className="page-hero__title">Content</h1>
         <p className="page-hero__subtitle">
-          A consolidated view of AudioServer content: built-in Loxone services, external bridges, and alerts for your installation.
+          A consolidated view of AudioServer content: built-in Loxone services, external bridges, and custom streams for your installation.
         </p>
       </div>
       <ul className="content-hero__stats data-rows" aria-label="Content summary">

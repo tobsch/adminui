@@ -30,8 +30,6 @@ import type {
   SpotifyBridgeConfig,
   CreateSpotifyBridgePayload,
 } from '../services/contentApi';
-import { fetchAlertFiles, revertAlertFile as revertAlertFileApi, uploadAlertFile } from '../services/alertsApi';
-import type { AlertFile } from '../services/alertsApi';
 import {
   fetchAppleMusicWidevineStatus,
   uploadAppleMusicWidevineClientId,
@@ -364,27 +362,10 @@ type DroppedUpload = {
   file: File;
   relativePath?: string;
 };
-
-type AlertPlaybackRowProps = {
-  alert: AlertFile;
-  alertsSaving: boolean;
-  isActive: boolean;
-  onActivate: (alertId: string) => void;
-  onDeactivate: (alertId: string) => void;
-  onUpload: (alertId: string, file: File | null) => Promise<void>;
-  onRevert: (alertId: string) => Promise<void>;
-};
-
-
 function formatScanStatus(status: ScanStatus | null): { label: string; tone: 'idle' | 'active' | 'error' } {
   if (status === 1) return { label: 'Scanning', tone: 'active' };
   if (status === 2) return { label: 'Error', tone: 'error' };
   return { label: 'Idle', tone: 'idle' };
-}
-
-function getAlertFriendlyName(alertId: string): string {
-  if (alertId === 'firealarm') return 'Fire alarm';
-  return alertId.charAt(0).toUpperCase() + alertId.slice(1);
 }
 
 function isAudioFilename(name: string): boolean {
@@ -469,249 +450,6 @@ async function collectFilesFromDataTransfer(dataTransfer: DataTransfer): Promise
     );
   }
   return files;
-}
-
-function AlertPlaybackRow({
-  alert,
-  alertsSaving,
-  isActive,
-  onActivate,
-  onDeactivate,
-  onUpload,
-  onRevert,
-}: AlertPlaybackRowProps): JSX.Element {
-  const audioRef = React.useRef<HTMLAudioElement | null>(null);
-  const pendingSeekRef = React.useRef<number | null>(null);
-  const [currentTime, setCurrentTime] = React.useState(0);
-  const [duration, setDuration] = React.useState(0);
-  const [playing, setPlaying] = React.useState(false);
-  const [dragActive, setDragActive] = React.useState(false);
-
-  const resolveDuration = (audio: HTMLAudioElement): number => {
-    if (Number.isFinite(audio.duration) && audio.duration > 0) {
-      return audio.duration;
-    }
-    if (audio.seekable?.length) {
-      const end = audio.seekable.end(audio.seekable.length - 1);
-      if (Number.isFinite(end) && end > 0) return end;
-    }
-    if (audio.buffered?.length) {
-      const end = audio.buffered.end(audio.buffered.length - 1);
-      if (Number.isFinite(end) && end > 0) return end;
-    }
-    return 0;
-  };
-
-  React.useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const syncTime = (): void => {
-      setDuration(resolveDuration(audio));
-      setCurrentTime(audio.currentTime);
-    };
-    const applyPendingSeek = (): void => {
-      const pending = pendingSeekRef.current;
-      if (pending === null) return;
-      const resolvedDuration = resolveDuration(audio);
-      if (!resolvedDuration) return;
-      const newTime = (pending / 100) * resolvedDuration;
-      audio.currentTime = newTime;
-      setCurrentTime(newTime);
-      pendingSeekRef.current = null;
-    };
-    const handleLoadedMetadata = (): void => {
-      syncTime();
-      applyPendingSeek();
-    };
-    const handlePlay = (): void => {
-      setPlaying(true);
-      onActivate(alert.id);
-    };
-    const handlePause = (): void => {
-      setPlaying(false);
-    };
-    const handleEnded = (): void => {
-      setPlaying(false);
-      setCurrentTime(0);
-      onDeactivate(alert.id);
-    };
-    audio.addEventListener('timeupdate', syncTime);
-    audio.addEventListener('durationchange', syncTime);
-    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
-    audio.addEventListener('play', handlePlay);
-    audio.addEventListener('pause', handlePause);
-    audio.addEventListener('ended', handleEnded);
-    if (audio.readyState >= 1) {
-      handleLoadedMetadata();
-    }
-    return () => {
-      audio.removeEventListener('timeupdate', syncTime);
-      audio.removeEventListener('durationchange', syncTime);
-      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
-      audio.removeEventListener('play', handlePlay);
-      audio.removeEventListener('pause', handlePause);
-      audio.removeEventListener('ended', handleEnded);
-    };
-  }, [alert.id, onActivate, onDeactivate]);
-
-  React.useEffect(() => {
-    if (!isActive && playing) {
-      const audio = audioRef.current;
-      audio?.pause();
-    }
-  }, [isActive, playing]);
-
-  React.useEffect(() => {
-    setCurrentTime(0);
-    setDuration(0);
-    setPlaying(false);
-    pendingSeekRef.current = null;
-    audioRef.current?.load();
-  }, [alert.url]);
-
-  React.useEffect(() => {
-    if (!playing) return undefined;
-    let raf: number;
-    const tick = (): void => {
-      const audio = audioRef.current;
-      if (audio) {
-        setCurrentTime(audio.currentTime);
-        if (Number.isFinite(audio.duration) && audio.duration > 0) {
-          setDuration(audio.duration);
-        }
-      }
-      raf = window.requestAnimationFrame(tick);
-    };
-    raf = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(raf);
-  }, [playing]);
-
-  const togglePlayback = (): void => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (playing) {
-      audio.pause();
-      onDeactivate(alert.id);
-      return;
-    }
-    onActivate(alert.id);
-    void audio.play();
-  };
-
-  const handleSeek = (value: number): void => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const resolvedDuration = resolveDuration(audio);
-    if (!resolvedDuration) {
-      pendingSeekRef.current = value;
-      audio.load();
-      return;
-    }
-    const newTime = (value / 100) * resolvedDuration;
-    audio.currentTime = newTime;
-    setCurrentTime(newTime);
-  };
-
-  const fallbackDuration =
-    duration > 0
-      ? duration
-      : audioRef.current && Number.isFinite(audioRef.current.duration) && audioRef.current.duration > 0
-        ? audioRef.current.duration
-        : 0;
-  const sliderValue = fallbackDuration > 0 ? Math.min((currentTime / fallbackDuration) * 100, 100) : 0;
-
-  return (
-    <div className="content-alerts-item">
-      <div className="content-alerts-item__header">
-        <span className="content-alerts-item__title">{getAlertFriendlyName(alert.id)}</span>
-        <span className="content-alerts-item__filename">{alert.filename}</span>
-      </div>
-      <div className="content-alerts-player">
-        <button type="button" className={`content-alerts-playbutton ${playing ? 'is-playing' : ''}`} onClick={togglePlayback}>
-          {playing ? (
-            <svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true" focusable="false">
-              <rect x="0" y="0" width="4" height="16" rx="1.5" fill="#ffffff" />
-              <rect x="10" y="0" width="4" height="16" rx="1.5" fill="#ffffff" />
-            </svg>
-          ) : (
-            <svg width="16" height="18" viewBox="0 0 16 18" aria-hidden="true" focusable="false">
-              <path d="M2 1L15 9L2 17V1Z" fill="#ffffff" />
-            </svg>
-          )}
-          <span className="sr-only">
-            {playing ? 'Pause' : 'Play'} {getAlertFriendlyName(alert.id)}
-          </span>
-        </button>
-        <div className="content-alerts-track">
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={0.5}
-            value={sliderValue}
-            onChange={(e) => handleSeek(Number(e.target.value))}
-            aria-label={`${getAlertFriendlyName(alert.id)} playback position`}
-          />
-        </div>
-      </div>
-      <audio ref={audioRef} src={alert.url} preload="auto" className="content-alerts-hidden-audio">
-        Your browser does not support the audio element.
-      </audio>
-      <div
-        className={`content-alerts-dropzone ${dragActive ? 'is-active' : ''} ${alertsSaving ? 'is-disabled' : ''}`}
-        onDragEnter={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (!alertsSaving) setDragActive(true);
-        }}
-        onDragOver={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          event.dataTransfer.dropEffect = 'copy';
-        }}
-        onDragLeave={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          setDragActive(false);
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          setDragActive(false);
-          if (alertsSaving) return;
-          const file = event.dataTransfer.files?.[0] ?? null;
-          void onUpload(alert.id, file);
-        }}
-      >
-        <div className="content-alerts-dropzone__title">
-          {alertsSaving ? 'Uploading…' : 'Drop MP3 here'}
-        </div>
-        <div className="content-alerts-dropzone__meta">or click to upload</div>
-        <input
-          type="file"
-          accept="audio/mpeg,audio/mp3"
-          disabled={alertsSaving}
-          onChange={(e) => {
-            const file = e.target.files?.[0] ?? null;
-            void onUpload(alert.id, file);
-            e.target.value = '';
-          }}
-        />
-      </div>
-      <div className="content-alerts-actions">
-        <button
-          type="button"
-          className="secondary"
-          disabled={!alert.hasBackup || alertsSaving}
-          onClick={() => {
-            void onRevert(alert.id);
-          }}
-        >
-          Revert to original
-        </button>
-      </div>
-    </div>
-  );
 }
 
 function resolveAccountKey(account: SpotifyAccountConfig | undefined | null): string | null {
@@ -1019,17 +757,11 @@ export default function ContentView(): JSX.Element {
   );
   const [customRadioForm, setCustomRadioForm] = React.useState<CustomRadioFormState>(() => createEmptyCustomRadioForm());
   const [customRadioModalOpen, setCustomRadioModalOpen] = React.useState(false);
-  const [alerts, setAlerts] = React.useState<AlertFile[]>([]);
-  const [alertsLoading, setAlertsLoading] = React.useState(true);
-  const [alertsError, setAlertsError] = React.useState<string | null>(null);
-  const [alertsSaving, setAlertsSaving] = React.useState(false);
-  const [alertsMessage, setAlertsMessage] = React.useState<string | null>(null);
-  const [activeAlertId, setActiveAlertId] = React.useState<string | null>(null);
   const [contentFilter, setContentFilter] = React.useState<ContentFilterKey>(() => {
     if (typeof window === 'undefined') return 'radio';
     const stored = window.localStorage.getItem('admin-content-filter') as ContentFilterKey | null;
     if (!stored) return 'radio';
-    const allowed: ContentFilterKey[] = ['radio', 'library', 'spotify', 'linein', 'custom', 'alerts'];
+    const allowed: ContentFilterKey[] = ['radio', 'library', 'spotify', 'linein', 'custom'];
     return allowed.includes(stored) ? stored : 'radio';
   });
   const spotifyAccountBaselineRef = React.useRef(0);
@@ -1284,11 +1016,9 @@ export default function ContentView(): JSX.Element {
       storageFeedback,
       customRadioFeedback,
       libraryMessage ? { type: 'success' as const, message: libraryMessage } : null,
-      alertsMessage ? { type: 'success' as const, message: alertsMessage } : null,
       libraryError ? { type: 'error' as const, message: libraryError } : null,
       storageError ? { type: 'error' as const, message: storageError } : null,
       customRadioError ? { type: 'error' as const, message: customRadioError } : null,
-      alertsError ? { type: 'error' as const, message: alertsError } : null,
       libraryCoversError ? { type: 'error' as const, message: libraryCoversError } : null,
     ].filter(Boolean) as { type: 'success' | 'error'; message: string }[];
 
@@ -1297,8 +1027,6 @@ export default function ContentView(): JSX.Element {
       pushAlert(latest);
     }
   }, [
-    alertsError,
-    alertsMessage,
     bridgeFeedback,
     customRadioError,
     customRadioFeedback,
@@ -1490,24 +1218,6 @@ export default function ContentView(): JSX.Element {
   React.useEffect(() => {
     void refreshCustomRadios();
   }, [refreshCustomRadios]);
-
-  const refreshAlerts = React.useCallback(async (): Promise<void> => {
-    setAlertsLoading(true);
-    setAlertsError(null);
-    try {
-      const payload = await fetchAlertFiles();
-      setAlerts(Array.isArray(payload.alerts) ? payload.alerts : []);
-    } catch (err) {
-      setAlerts([]);
-      setAlertsError(err instanceof Error ? err.message : 'Failed to load alerts');
-    } finally {
-      setAlertsLoading(false);
-    }
-  }, []);
-
-  React.useEffect(() => {
-    void refreshAlerts();
-  }, [refreshAlerts]);
 
   const openStorageModal = (): void => {
     setStorageModalOpen(true);
@@ -1899,38 +1609,6 @@ export default function ContentView(): JSX.Element {
       return;
     }
     await handleLibraryUploadFiles(files);
-  };
-
-  const handleAlertUpload = async (alertId: string, file: File | null): Promise<void> => {
-    if (!file) return;
-    setAlertsSaving(true);
-    setAlertsMessage(null);
-    setAlertsError(null);
-    try {
-      const base64 = await fileToBase64(file);
-      await uploadAlertFile(alertId, base64);
-      await refreshAlerts();
-      setAlertsMessage('Alert updated successfully');
-    } catch (err) {
-      setAlertsError(err instanceof Error ? err.message : 'Failed to update alert');
-    } finally {
-      setAlertsSaving(false);
-    }
-  };
-
-  const handleAlertRevert = async (alertId: string): Promise<void> => {
-    setAlertsSaving(true);
-    setAlertsMessage(null);
-    setAlertsError(null);
-    try {
-      await revertAlertFileApi(alertId);
-      await refreshAlerts();
-      setAlertsMessage('Alert restored to original');
-    } catch (err) {
-      setAlertsError(err instanceof Error ? err.message : 'Failed to revert alert');
-    } finally {
-      setAlertsSaving(false);
-    }
   };
 
   const handleCustomRadioAdd = async (): Promise<void> => {
@@ -3517,53 +3195,6 @@ export default function ContentView(): JSX.Element {
             </article>
           </div>
         </section>
-      )}
-
-      {contentFilter === 'alerts' && (
-      <section className="content-section">
-        <header className="content-section__header">
-          <div>
-            <p className="content-section__eyebrow">Alerts</p>
-            <h2>Built-in alerts</h2>
-            <p>The siren, bell, and buzzer files that ship with the AudioServer—swap them out or preview them inline.</p>
-          </div>
-        </header>
-        <div className="content-section__body">
-        <article className="content-card content-card--wide">
-          <header className="content-card__header">
-            <div>
-              <h3>Alerts</h3>
-              <p>
-                Replace the built-in alarm, fire alarm, bell, and buzzer sounds. Preview them here and upload new MP3 files as needed.
-              </p>
-            </div>
-          </header>
-          {alertsLoading ? (
-            <p className="content-body-copy content-body-copy--muted">Loading alerts…</p>
-          ) : alertsError ? (
-            <></>
-          ) : (
-            <div className="content-alerts-grid">
-              {alerts.map((alert) => (
-                <AlertPlaybackRow
-                  key={alert.id}
-                  alert={alert}
-                  alertsSaving={alertsSaving}
-                  isActive={activeAlertId === alert.id}
-                  onActivate={(id) => setActiveAlertId(id)}
-                  onDeactivate={(id) => {
-                    setActiveAlertId((current) => (current === id ? null : current));
-                  }}
-                  onUpload={handleAlertUpload}
-                  onRevert={handleAlertRevert}
-                />
-              ))}
-            </div>
-          )}
-          {/* feedback routed to global alert */}
-        </article>
-        </div>
-      </section>
       )}
       {customRadioModalOpen && (
         <Modal
