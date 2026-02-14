@@ -2487,7 +2487,7 @@ export default function ContentView(): JSX.Element {
                           </tr>
                           <tr>
                             <th scope="row">Redirect URI</th>
-                            <td><code>https://lox-audioserver.github.io/lox-audioserver/spotify-callback</code></td>
+                            <td><code>https://lox-audioserver.github.io/lox-audioserver/spotify-callback/</code></td>
                           </tr>
                           <tr>
                             <th scope="row">Enable APIs</th>
