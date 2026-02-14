@@ -16,7 +16,6 @@ import {
   discoverSendspinClients,
   discoverSnapcastClients,
   discoverSqueezeliteClients,
-  setSnapcastClientLatency,
   discoverSpotifyDevices,
   type AirplayDevice,
   type GoogleCastDevice,
@@ -103,10 +102,7 @@ export default function ZonesView(): JSX.Element {
   const [hasSpotifyAccounts, setHasSpotifyAccounts] = React.useState(false);
   const [spotifyDiscovery, setSpotifyDiscovery] = React.useState<Record<number, SpotifyDiscoveryState>>({});
   const [maintenanceState, setMaintenanceState] = React.useState<Record<number, ZoneMaintenanceIndicator>>({});
-  const [snapcastTileClients, setSnapcastTileClients] = React.useState<SnapcastClient[] | null>(null);
-  const [snapcastTileLatencyDrafts, setSnapcastTileLatencyDrafts] = React.useState<Record<string, string>>(
-    {},
-  );
+  const [tileOutputLatencyDrafts, setTileOutputLatencyDrafts] = React.useState<Record<number, string>>({});
   const [outputFilter, setOutputFilter] = React.useState<'all' | 'assigned' | 'unassigned'>('all');
   const [zoneQuery, setZoneQuery] = React.useState('');
   const [globalInputs, setGlobalInputs] = React.useState({
@@ -169,100 +165,71 @@ export default function ZonesView(): JSX.Element {
     return () => controller.abort();
   }, [refreshZones]);
 
-  const snapcastTileIds = React.useMemo(() => {
-    const ids = new Set<string>();
-    zoneGroups.forEach((group) => {
-      group.zones.forEach((zone) => {
-        const transport = getPrimaryTransport(zone);
-        if (transport?.id !== 'snapcast') return;
-        const clientIds = extractClientIds(transport);
-        clientIds.forEach((id) => ids.add(id));
-      });
-    });
-    return Array.from(ids);
-  }, [zoneGroups]);
-
-  React.useEffect(() => {
-    if (snapcastTileIds.length === 0 || snapcastTileClients !== null) return;
-    let cancelled = false;
-
-    async function loadSnapcastClients(): Promise<void> {
-      try {
-        const clients = await discoverSnapcastClients();
-        if (cancelled) return;
-        setSnapcastTileClients(clients);
-      } catch (err) {
-        if (!cancelled) setSnapcastTileClients([]);
-      }
-    }
-
-    void loadSnapcastClients();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [snapcastTileIds, snapcastTileClients]);
-
-  React.useEffect(() => {
-    if (!snapcastTileClients) return;
-    setSnapcastTileLatencyDrafts((prev) => {
-      const next = { ...prev };
-      snapcastTileClients.forEach((client) => {
-        const id = client.clientId;
-        if (!id || next[id] !== undefined) return;
-        next[id] = typeof client.latency === 'number' ? String(client.latency) : '';
-      });
-      return next;
-    });
-  }, [snapcastTileClients]);
-
-  const snapcastLatencyByClient = React.useMemo(() => {
-    if (!snapcastTileClients) return new Map<string, number>();
-    return new Map(
-      snapcastTileClients
-        .filter((client) => Boolean(client.clientId))
-        .map((client) => [client.clientId, client.latency ?? 0]),
-    );
-  }, [snapcastTileClients]);
-
-  function handleSnapcastTileLatencyChange(clientId: string, value: string): void {
-    setSnapcastTileLatencyDrafts((prev) => ({ ...prev, [clientId]: value }));
+  function handleTileOutputLatencyChange(zoneId: number, value: string): void {
+    setTileOutputLatencyDrafts((prev) => ({ ...prev, [zoneId]: value }));
   }
 
-  async function handleSnapcastTileLatencyCommit(clientId: string, nextValue?: number): Promise<void> {
-    const raw = snapcastTileLatencyDrafts[clientId];
+  async function handleTileOutputLatencyCommit(
+    zone: Zone,
+    nextValue?: number,
+  ): Promise<void> {
+    const zoneId = zone.id;
+    const raw = tileOutputLatencyDrafts[zoneId];
+    if (typeof nextValue !== 'number') {
+      if (raw === undefined) return;
+      if (String(raw).trim() === '') return;
+    }
     const parsed = typeof nextValue === 'number' ? nextValue : Number(raw);
     if (!Number.isFinite(parsed)) {
       pushAlert({ tone: 'error', title: 'Invalid latency', message: 'Latency must be a number.' });
       return;
     }
+    const primaryTransport = getPrimaryTransport(zone);
+    if (!primaryTransport) return;
+    const transportId = (primaryTransport.id ?? '').toLowerCase();
+    if (transportId !== 'snapcast' && transportId !== 'squeezelite') return;
+    if (transportId === 'snapcast' && extractClientIds(primaryTransport).length === 0) return;
+    if (transportId === 'squeezelite' && !readStringField(primaryTransport as any, 'playerId')) return;
+
+    const currentTransports =
+      Array.isArray(zone.transports) && zone.transports.length > 0
+        ? zone.transports
+        : zone.transport
+          ? [zone.transport]
+          : [primaryTransport];
     try {
       const clamped = Math.max(0, Math.round(parsed));
-      const result = await setSnapcastClientLatency(clientId, clamped);
-      setSnapcastTileClients((prev) =>
-        prev
-          ? prev.map((client) =>
-              client.clientId === clientId ? { ...client, latency: result.latency } : client,
-            )
-          : prev,
+      const updatedPrimary: ZoneTransportConfig = {
+        ...(currentTransports[0] ?? primaryTransport),
+        latencyMs: clamped,
+      } as any;
+      const nextTransports = [updatedPrimary, ...currentTransports.slice(1)];
+      setSaving(true);
+      setZoneGroups((prev) =>
+        prev.map((group) => ({
+          ...group,
+          zones: group.zones.map((z) =>
+            z.id === zoneId
+              ? {
+                  ...z,
+                  transport: updatedPrimary,
+                  transports: nextTransports,
+                }
+              : z,
+          ),
+        })),
       );
-      setSnapcastTileLatencyDrafts((prev) => ({ ...prev, [clientId]: String(result.latency) }));
+      await updateZones([{ id: zoneId, transports: nextTransports }]);
+      setTileOutputLatencyDrafts((prev) => ({ ...prev, [zoneId]: String(clamped) }));
     } catch (err) {
       pushAlert({
         tone: 'error',
         title: 'Latency update failed',
         message: err instanceof Error ? err.message : typeof err === 'string' ? err : 'Failed to update latency',
       });
+    } finally {
+      setSaving(false);
     }
-  }
-
-  function handleSnapcastTileLatencyNudge(clientId: string, delta: number): void {
-    const raw = snapcastTileLatencyDrafts[clientId];
-    const base = Number(raw);
-    const current = Number.isFinite(base) ? base : snapcastLatencyByClient.get(clientId) ?? 0;
-    const next = Math.max(0, Math.round(current + delta));
-    setSnapcastTileLatencyDrafts((prev) => ({ ...prev, [clientId]: String(next) }));
-    void handleSnapcastTileLatencyCommit(clientId, next);
   }
 
   React.useEffect(() => {
@@ -712,6 +679,27 @@ export default function ZonesView(): JSX.Element {
                   const hasWebPlayer = zoneHasWebPlayer(zone);
                   const snapcastClientIds =
                     primaryTransport?.id === 'snapcast' ? extractClientIds(primaryTransport) : [];
+                  const squeezelitePlayerId =
+                    primaryTransport?.id === 'squeezelite' ? readStringField(primaryTransport as any, 'playerId') : '';
+                  const latencyMode =
+                    primaryTransport?.id === 'snapcast'
+                      ? 'snapcast'
+                      : primaryTransport?.id === 'squeezelite'
+                        ? 'squeezelite'
+                        : null;
+                  const derivedLatencyValue = (() => {
+                    const rawLatency = (primaryTransport as any)?.latencyMs;
+                    return typeof rawLatency === 'number' && Number.isFinite(rawLatency) ? String(rawLatency) : '';
+                  })();
+                  const latencyValue = tileOutputLatencyDrafts[zone.id] ?? derivedLatencyValue;
+                  const latencyHint =
+                    latencyMode === 'snapcast' && snapcastClientIds.length === 0
+                      ? 'Select a Snapcast client in Output settings to adjust latency.'
+                      : latencyMode === 'squeezelite' && !squeezelitePlayerId
+                        ? 'Select a Squeezelite player in Output settings to adjust latency.'
+                        : latencyMode === null
+                          ? 'Latency is not available for this output.'
+                          : null;
                   return (
                     <li key={zone.id} className="zone-row card card--pad-sm card--hover">
                       <Row
@@ -815,65 +803,51 @@ export default function ZonesView(): JSX.Element {
                               )}
                             </div>
                             <div className="zone-output-latency zone-output-latency--tile">
-                              <p className="zone-output-latency__label">Output latency (ms)</p>
-                              <div className="zone-output-latency__list">
-                                {(snapcastClientIds.length > 0
-                                  ? snapcastClientIds
-                                  : ['']
-                                ).map((clientId) => {
-                                  const isDisabled = snapcastClientIds.length === 0;
-                                  const fallbackLatency = snapcastLatencyByClient.get(clientId);
-                                  const latencyValue =
-                                    snapcastTileLatencyDrafts[clientId] ??
-                                    (fallbackLatency === undefined ? '' : String(fallbackLatency));
-                                  return (
-                                    <div
-                                      key={`tile-latency-${clientId}`}
-                                      className={`zone-output-latency__row${isDisabled ? ' is-disabled' : ''}`}
+                              <div className="zone-output-latency__single">
+                                <div className="zone-output-latency__rowline">
+                                  <p className="zone-output-latency__label">Output latency</p>
+                                  {latencyHint ? (
+                                    <span
+                                      className="zone-output-latency__status"
+                                      title={latencyHint}
+                                      aria-label={latencyHint}
                                     >
-                                      <span className="zone-output-latency__name">
-                                        {clientId || '\u00A0'}
-                                      </span>
-                                      <div className="zone-amount-control">
-                                        <button
-                                          type="button"
-                                          className="zone-amount-control__action"
-                                          onClick={() => handleSnapcastTileLatencyNudge(clientId, -10)}
-                                          disabled={saving || isDisabled}
-                                          aria-label="Decrease latency"
-                                        >
-                                          <span aria-hidden="true">−</span>
-                                        </button>
-                                        <input
-                                          aria-label="Latency"
-                                          className="zone-amount-control__input"
-                                          type="number"
-                                          inputMode="numeric"
-                                          value={latencyValue}
-                                          onChange={(event) =>
-                                            handleSnapcastTileLatencyChange(clientId, event.target.value)
+                                      {latencyHint === 'Latency is not available for this output.'
+                                        ? 'Not available'
+                                        : 'Needs setup'}
+                                    </span>
+                                  ) : (
+                                    <div className="zone-output-latency__control" aria-label="Output latency">
+                                      <input
+                                        aria-label="Latency in milliseconds"
+                                        className="zone-output-latency__input"
+                                        type="number"
+                                        min={0}
+                                        step={10}
+                                        inputMode="numeric"
+                                        value={latencyValue}
+                                        placeholder="0"
+                                        onChange={(event) => handleTileOutputLatencyChange(zone.id, event.target.value)}
+                                        onKeyDown={(event) => {
+                                          if (event.key === 'Enter') {
+                                            event.currentTarget.blur();
                                           }
-                                          onKeyDown={(event) => {
-                                            if (event.key === 'Enter') {
-                                              event.currentTarget.blur();
-                                            }
-                                          }}
-                                          onBlur={() => void handleSnapcastTileLatencyCommit(clientId)}
-                                          disabled={isDisabled}
-                                        />
-                                        <button
-                                          type="button"
-                                          className="zone-amount-control__action"
-                                          onClick={() => handleSnapcastTileLatencyNudge(clientId, 10)}
-                                          disabled={saving || isDisabled}
-                                          aria-label="Increase latency"
-                                        >
-                                          <span aria-hidden="true">+</span>
-                                        </button>
-                                      </div>
+                                        }}
+                                        onBlur={() => {
+                                          if (!latencyMode) return;
+                                          void handleTileOutputLatencyCommit(zone);
+                                        }}
+                                        disabled={saving}
+                                      />
+                                      <span className="zone-output-latency__unit" aria-hidden="true">
+                                        ms
+                                      </span>
                                     </div>
-                                  );
-                                })}
+                                  )}
+                                </div>
+                                {latencyHint && latencyHint !== 'Latency is not available for this output.' ? (
+                                  <p className="zone-output-latency__hint">{latencyHint}</p>
+                                ) : null}
                               </div>
                             </div>
                           </div>

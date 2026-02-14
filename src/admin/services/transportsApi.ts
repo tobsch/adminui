@@ -79,10 +79,14 @@ export interface SqueezeliteClient {
   id: string;
   playerId: string;
   name?: string;
+  zoneId?: number;
+  zoneName?: string;
   address?: string | null;
   port?: number | null;
   state?: string | null;
   connected?: boolean;
+  latency?: number;
+  latencyMs?: number;
 }
 
 export type SpotifyDeviceResponse = {
@@ -212,22 +216,6 @@ export async function discoverSqueezeliteClients(): Promise<SqueezeliteClient[]>
     },
   );
   return payload.clients ?? [];
-}
-
-export async function setSnapcastClientLatency(
-  clientId: string,
-  latency: number,
-): Promise<{ latency: number }> {
-  const payload = await requestJson<{ latency?: number }>(
-    `${API_BASE}/snapcast/clients/${encodeURIComponent(clientId)}/latency`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ latency }),
-      errorMessage: 'Failed to update Snapcast latency',
-    },
-  );
-  return { latency: payload.latency ?? latency };
 }
 
 export async function discoverSpotifyDevices(): Promise<SpotifyDevice[]> {
