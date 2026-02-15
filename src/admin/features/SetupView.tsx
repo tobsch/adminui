@@ -6,6 +6,7 @@ import {
   getConfig,
   importServerConfig,
   reinitializeServer,
+  updateAdminUi,
   updateAudioServerAlertPreDelayMs,
   updateAudioServerIp,
   updateAudioServerMacId,
@@ -27,13 +28,13 @@ type SetupConfig = {
 type SetupTabKey = 'config' | 'system' | 'updates';
 
 const COMPONENT_PACKAGES = [
-  { name: '@lox-audioserver/node-airplay-sender', current: '0.4.5' },
-  { name: '@lox-audioserver/node-libraop', current: '0.3.0' },
-  { name: '@lox-audioserver/node-librespot', current: '0.3.2' },
-  { name: '@lox-audioserver/node-sendspin', current: '0.2.0' },
-  { name: '@lox-audioserver/node-slimproto', current: '0.1.0' },
-  { name: '@lox-audioserver/node-snapcast', current: '0.1.0' },
-  { name: '@lox-audioserver/node-sonos', current: '0.1.2' },
+  { name: '@lox-audioserver/node-airplay-sender' },
+  { name: '@lox-audioserver/node-libraop' },
+  { name: '@lox-audioserver/node-librespot' },
+  { name: '@lox-audioserver/node-sendspin' },
+  { name: '@lox-audioserver/node-slimproto' },
+  { name: '@lox-audioserver/node-snapcast' },
+  { name: '@lox-audioserver/node-sonos' },
 ] as const;
 
 const SETUP_TABS: Array<{ key: SetupTabKey; label: string }> = [
@@ -67,6 +68,9 @@ export default function SetupView(): JSX.Element {
   const [componentDescriptions, setComponentDescriptions] = React.useState<Record<string, string>>({});
   const [updatesChecking, setUpdatesChecking] = React.useState(false);
   const [updatesCheckedAt, setUpdatesCheckedAt] = React.useState<string | null>(null);
+  const [adminUiUpdating, setAdminUiUpdating] = React.useState(false);
+  const [adminUiUpdatedAt, setAdminUiUpdatedAt] = React.useState<string | null>(null);
+  const [adminUiUpdateRelease, setAdminUiUpdateRelease] = React.useState<string | null>(null);
   const [setupTab, setSetupTab] = React.useState<SetupTabKey>('config');
   const [alertsPreDelayInput, setAlertsPreDelayInput] = React.useState('');
   const [alertsPreDelayDirty, setAlertsPreDelayDirty] = React.useState(false);
@@ -140,13 +144,14 @@ export default function SetupView(): JSX.Element {
     return (await tryLatestRelease()) ?? (await tryRecentRelease()) ?? (await tryLatestTag());
   }
 
-  function normalizeVersion(input: string): { parts: number[] } | null {
+  function normalizeVersion(input: string): { parts: number[]; prerelease: string | null } | null {
     const trimmed = input.trim().replace(/^v/i, '');
     if (!trimmed) return null;
-    const parts = trimmed.split('.').map((part) => Number.parseInt(part.replace(/\D+.*$/, ''), 10));
+    const [core, pre] = trimmed.split('-', 2);
+    const parts = (core ?? '').split('.').map((part) => Number.parseInt(part.replace(/\D+.*$/, ''), 10));
     if (parts.some((part) => Number.isNaN(part))) return null;
     while (parts.length < 3) parts.push(0);
-    return { parts };
+    return { parts, prerelease: pre ? pre.trim() : null };
   }
 
   function compareSemver(current: string, latest: string): -1 | 0 | 1 {
@@ -160,6 +165,9 @@ export default function SetupView(): JSX.Element {
       if (a < b) return -1;
       if (a > b) return 1;
     }
+    // Numeric parts equal. Semver: prerelease < release.
+    if (currentNorm.prerelease && !latestNorm.prerelease) return -1;
+    if (!currentNorm.prerelease && latestNorm.prerelease) return 1;
     return 0;
   }
 
@@ -351,7 +359,12 @@ export default function SetupView(): JSX.Element {
   const miniserverIp = miniserver.ip ?? '—';
   const miniserverSerial = miniserver.serial ?? '—';
   const audioServerIp = audioserver.ip ?? '—';
-  const lastUpdatedRaw = cfg.updatedAt ?? status?.timestamp ?? null;
+  const lastUpdatedRaw =
+    typeof cfg.updatedAt === 'string'
+      ? cfg.updatedAt
+      : typeof status?.timestamp === 'string'
+        ? status.timestamp
+        : null;
   const lastUpdated = formatTimestamp(lastUpdatedRaw);
   const configCrc =
     cfg.crc32 ??
@@ -382,16 +395,110 @@ export default function SetupView(): JSX.Element {
   const ipTrimmed = ipInput.trim();
   const ipChanged = ipTrimmed !== configuredIp.trim();
   const ipValid = ipTrimmed.length > 0 && !/\s/.test(ipTrimmed);
-  const coreOutdated =
-    latestCoreRelease && versionLabel !== '—' && compareSemver(versionLabel, latestCoreRelease) === -1;
+  const coreComparison =
+    latestCoreRelease && versionLabel !== '—' ? compareSemver(versionLabel, latestCoreRelease) : null;
+  const coreOutdated = coreComparison === -1;
   const uiOutdated =
     latestUiRelease && compareSemver(__APP_VERSION__, latestUiRelease) === -1;
   const componentOutdated = COMPONENT_PACKAGES.some((pkg) => {
+    const current = status?.packages?.[pkg.name]?.installed;
     const latest = componentLatest[pkg.name];
-    return latest ? compareSemver(pkg.current, latest) === -1 : false;
+    return current && latest ? compareSemver(current, latest) === -1 : false;
   });
   const hasUpdates = Boolean(coreOutdated || uiOutdated || componentOutdated);
   const updatesCheckedLabel = updatesCheckedAt ? formatTimestamp(updatesCheckedAt) ?? updatesCheckedAt : 'Not checked yet';
+  const adminUiUpdatedLabel = adminUiUpdatedAt ? formatTimestamp(adminUiUpdatedAt) ?? adminUiUpdatedAt : null;
+  const updatesSummaryTone = !updatesCheckedAt ? 'neutral' : hasUpdates ? 'warn' : 'ok';
+  const updatesSummaryLabel = !updatesCheckedAt ? 'Not checked' : hasUpdates ? 'Updates available' : 'Up to date';
+
+  const componentRows = COMPONENT_PACKAGES.map((pkg) => {
+    const latest = componentLatest[pkg.name] ?? null;
+    const pkgInfo = status?.packages?.[pkg.name];
+    const installed = pkgInfo?.installed ?? null;
+    const declared = pkgInfo?.declared ?? null;
+    const isOutdated = installed && latest ? compareSemver(installed, latest) === -1 : false;
+    return { name: pkg.name, latest, installed, declared, isOutdated };
+  })
+    .sort((a, b) => {
+      if (a.isOutdated === b.isOutdated) return a.name.localeCompare(b.name);
+      return a.isOutdated ? -1 : 1;
+    });
+  const componentsOutdatedCount = componentRows.filter((row) => row.isOutdated).length;
+  const componentsInstalledCount = componentRows.filter((row) => row.installed).length;
+
+  const coreIsPrerelease = typeof versionLabel === 'string' && versionLabel.includes('-');
+  const coreTone =
+    !latestCoreRelease
+      ? 'neutral'
+      : coreComparison === -1
+        ? 'warn'
+        : coreComparison === 1
+          ? 'neutral'
+          : 'ok';
+  const coreLabel =
+    !latestCoreRelease
+      ? 'Unknown'
+      : coreComparison === -1
+        ? 'Outdated'
+        : coreComparison === 1
+          ? coreIsPrerelease
+            ? 'Pre-release'
+            : 'Ahead'
+          : 'Up to date';
+  const uiTone = !latestUiRelease ? 'neutral' : uiOutdated ? 'warn' : 'ok';
+  const uiLabel = !latestUiRelease ? 'Unknown' : uiOutdated ? 'Outdated' : 'Up to date';
+  const componentsTone =
+    componentsInstalledCount === 0 ? 'neutral' : componentsOutdatedCount > 0 ? 'warn' : 'ok';
+  const componentsLabel =
+    componentsInstalledCount === 0 ? 'Unknown' : componentsOutdatedCount > 0 ? 'Outdated' : 'Up to date';
+
+  const coreBadgeTitle =
+    coreComparison === 1 && coreIsPrerelease
+      ? 'You are running a pre-release build. "Latest" refers to the latest stable GitHub release.'
+      : undefined;
+
+  async function handleAdminUiUpdate(): Promise<void> {
+    if (adminUiUpdating) return;
+
+    const releaseTag = latestUiRelease ? `v${latestUiRelease}` : undefined;
+    const ok = await confirm({
+      title: 'Update Admin UI?',
+      message:
+        `This downloads and replaces the Admin UI files on the AudioServer${releaseTag ? ` (${releaseTag})` : ''}. ` +
+        'You will need to reload this page afterwards.',
+      confirmLabel: adminUiUpdatedAt ? 'Update again' : 'Update',
+      cancelLabel: 'Cancel',
+    });
+    if (!ok) return;
+
+    setAdminUiUpdating(true);
+    setAdminUiUpdatedAt(null);
+    setAdminUiUpdateRelease(null);
+    try {
+      const result = await updateAdminUi(releaseTag);
+      setAdminUiUpdatedAt(result.updatedAt ?? new Date().toISOString());
+      setAdminUiUpdateRelease(result.release ?? releaseTag ?? 'latest');
+      pushAlert({
+        tone: 'success',
+        title: 'Admin UI updated',
+        message: 'Reload the page to load the new version.',
+      });
+    } catch (err) {
+      pushAlert({
+        tone: 'error',
+        title: 'Update failed',
+        message: err instanceof Error ? err.message : 'Failed to update Admin UI',
+      });
+    } finally {
+      setAdminUiUpdating(false);
+    }
+  }
+
+  function handleAdminUiReload(): void {
+    const url = new URL(window.location.href);
+    url.searchParams.set('r', String(Date.now()));
+    window.location.href = url.toString();
+  }
 
   const updatesCard = (
     <article className="setup-card card card--hover">
@@ -410,112 +517,214 @@ export default function SetupView(): JSX.Element {
           >
             {updatesChecking ? 'Checking…' : 'Check for updates'}
           </button>
-          <span className="setup-update-checked">{updatesCheckedLabel}</span>
         </div>
       </header>
-      <div className="setup-update-table" role="table" aria-label="Update status">
-        <div className="setup-update-row setup-update-row--header" role="row">
-          <span role="columnheader">Component</span>
-          <span role="columnheader">Current</span>
-          <span role="columnheader">Latest</span>
-          <span role="columnheader">Update</span>
-        </div>
-        <div className="setup-update-row" role="row">
-          <span role="cell">Server core</span>
-          <span role="cell">{versionLabel !== '—' ? `v${versionLabel}` : '—'}</span>
-          <span role="cell">
-            {latestCoreRelease ? (
-              <a
-                className="setup-update-link"
-                href={`https://github.com/lox-audioserver/lox-audioserver/releases/tag/v${latestCoreRelease}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                v{latestCoreRelease}
-              </a>
-            ) : (
-              '—'
-            )}
-          </span>
-          <span role="cell">—</span>
-        </div>
-        <div className="setup-update-row" role="row">
-          <span role="cell">Admin UI</span>
-          <span role="cell">v{__APP_VERSION__}</span>
-          <span role="cell">
-            {latestUiRelease ? (
-              <a
-                className="setup-update-link"
-                href={`https://github.com/lox-audioserver/adminui/releases/tag/v${latestUiRelease}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                v{latestUiRelease}
-              </a>
-            ) : (
-              '—'
-            )}
-          </span>
-          <span role="cell">
-            {uiOutdated ? (
-              <button
-                type="button"
-                className="setup-update-button setup-update-button--disabled"
-                disabled
-                title="Pull the latest Docker image to upgrade."
-              >
-                Update
-              </button>
-            ) : (
-              '—'
-            )}
-          </span>
-        </div>
-        {COMPONENT_PACKAGES.map((pkg) => {
-          const latest = componentLatest[pkg.name] ?? null;
-          const isOutdated = latest ? compareSemver(pkg.current, latest) === -1 : false;
-          return (
-            <div className="setup-update-row" role="row" key={pkg.name}>
-              <span role="cell" className="setup-update-cell">
-                <span className="setup-update-name">{pkg.name}</span>
-                {componentDescriptions[pkg.name] ? (
-                  <span className="setup-update-desc">{componentDescriptions[pkg.name]}</span>
-                ) : null}
-              </span>
-              <span role="cell">v{pkg.current}</span>
-              <span role="cell">
-                {latest ? (
+      <div className="setup-update-summary">
+        <span className={`setup-badge setup-badge--${updatesSummaryTone}`}>{updatesSummaryLabel}</span>
+        <span className="setup-update-checked">Last check: {updatesCheckedLabel}</span>
+      </div>
+
+      <div className="setup-updates-grid">
+        <article className="setup-update-card card card--pad-sm card--hover">
+          <header className="setup-update-card__header">
+            <div>
+              <h4>Server core</h4>
+              <p>Base AudioServer version.</p>
+            </div>
+            <span className={`setup-badge setup-badge--${coreTone}`} title={coreBadgeTitle}>
+              {coreLabel}
+            </span>
+          </header>
+          <div className="setup-update-kv">
+            <div className="setup-update-kvrow">
+              <span className="setup-update-kvlabel">Current</span>
+              <span className="setup-update-kvvalue">{versionLabel !== '—' ? `v${versionLabel}` : '—'}</span>
+            </div>
+            <div className="setup-update-kvrow">
+              <span className="setup-update-kvlabel">Latest</span>
+              <span className="setup-update-kvvalue">
+                {latestCoreRelease ? (
                   <a
-                    className={`setup-update-link${isOutdated ? ' is-outdated' : ''}`}
-                    href={`https://www.npmjs.com/package/${encodeURIComponent(pkg.name)}`}
+                    className="setup-update-link"
+                    href={`https://github.com/lox-audioserver/lox-audioserver/releases/tag/v${latestCoreRelease}`}
                     target="_blank"
                     rel="noreferrer"
                   >
-                    v{latest}
-                    {isOutdated ? <span className="setup-update-flag">Outdated</span> : null}
+                    v{latestCoreRelease}
                   </a>
                 ) : (
-                  '—'
-                )}
-              </span>
-              <span role="cell">
-                {isOutdated ? (
-                  <button
-                    type="button"
-                    className="setup-update-button setup-update-button--disabled"
-                    disabled
-                    title="Pull the latest Docker image to upgrade."
+                  <a
+                    className="setup-update-link setup-update-link--muted"
+                    href="https://github.com/lox-audioserver/lox-audioserver/releases"
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Check for updates to fetch the latest version tag."
                   >
-                    Update
-                  </button>
-                ) : (
-                  '—'
+                    View releases
+                  </a>
                 )}
               </span>
             </div>
-          );
-        })}
+          </div>
+          <div className="setup-update-card__footer">
+            {coreOutdated ? (
+              <p className="setup-update-note">Upgrade by pulling the latest Docker image.</p>
+            ) : coreComparison === 1 ? (
+              <p className="setup-update-note">
+                Newer than the latest stable release{coreIsPrerelease ? ' (pre-release).' : '.'}
+              </p>
+            ) : null}
+          </div>
+        </article>
+
+        <article className="setup-update-card card card--pad-sm card--hover">
+          <header className="setup-update-card__header">
+            <div>
+              <h4>Admin UI</h4>
+              <p>Web interface served from the AudioServer.</p>
+            </div>
+            <span className={`setup-badge setup-badge--${uiTone}`}>{uiLabel}</span>
+          </header>
+          <div className="setup-update-kv">
+            <div className="setup-update-kvrow">
+              <span className="setup-update-kvlabel">Current</span>
+              <span className="setup-update-kvvalue">v{__APP_VERSION__}</span>
+            </div>
+            <div className="setup-update-kvrow">
+              <span className="setup-update-kvlabel">Latest</span>
+              <span className="setup-update-kvvalue">
+                {latestUiRelease ? (
+                  <a
+                    className="setup-update-link"
+                    href={`https://github.com/lox-audioserver/adminui/releases/tag/v${latestUiRelease}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    v{latestUiRelease}
+                  </a>
+                ) : (
+                  <a
+                    className="setup-update-link setup-update-link--muted"
+                    href="https://github.com/lox-audioserver/adminui/releases"
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Check for updates to fetch the latest version tag."
+                  >
+                    View releases
+                  </a>
+                )}
+              </span>
+            </div>
+          </div>
+          <div className="setup-update-card__footer">
+            {adminUiUpdatedAt ? (
+              <div className="setup-update-actionstack">
+                <button type="button" className="setup-update-button" onClick={handleAdminUiReload}>
+                  Reload
+                </button>
+                <span className="setup-update-note">
+                  Updated {adminUiUpdatedLabel}
+                  {adminUiUpdateRelease ? ` (${adminUiUpdateRelease})` : null}
+                </span>
+              </div>
+            ) : uiOutdated ? (
+              <button
+                type="button"
+                className="setup-update-button"
+                disabled={adminUiUpdating}
+                onClick={() => void handleAdminUiUpdate()}
+                title="Downloads and replaces the Admin UI files on the AudioServer."
+              >
+                {adminUiUpdating ? 'Updating…' : 'Update'}
+              </button>
+            ) : null}
+          </div>
+        </article>
+
+        <article className="setup-update-card card card--pad-sm card--hover">
+          <header className="setup-update-card__header">
+            <div>
+              <h4>Components</h4>
+              <p>Native node add-ons shipped with the AudioServer.</p>
+            </div>
+            <span className={`setup-badge setup-badge--${componentsTone}`}>{componentsLabel}</span>
+          </header>
+          <div className="setup-update-kv">
+            <div className="setup-update-kvrow">
+              <span className="setup-update-kvlabel">Installed</span>
+              <span className="setup-update-kvvalue">
+                {componentsInstalledCount > 0 ? `${componentsInstalledCount}/${componentRows.length}` : '—'}
+              </span>
+            </div>
+            <div className="setup-update-kvrow">
+              <span className="setup-update-kvlabel">Outdated</span>
+              <span className="setup-update-kvvalue">{componentsOutdatedCount}</span>
+            </div>
+          </div>
+
+          <details className="setup-update-details" open={componentsOutdatedCount > 0}>
+            <summary className="setup-update-details__summary">
+              {componentsInstalledCount === 0 ? 'Show details (server did not report installed versions)' : 'Show details'}
+            </summary>
+            <div className="setup-update-table setup-update-table--compact" role="table" aria-label="Component updates">
+              <div className="setup-update-row setup-update-row--header" role="row">
+                <span role="columnheader">Component</span>
+                <span role="columnheader">Installed</span>
+                <span role="columnheader">Latest</span>
+                <span role="columnheader">Update</span>
+              </div>
+              {componentRows.map((row) => (
+                <div className="setup-update-row" role="row" key={row.name}>
+                  <span role="cell" className="setup-update-cell">
+                    <span className="setup-update-name">{row.name}</span>
+                    {componentDescriptions[row.name] ? (
+                      <span className="setup-update-desc">{componentDescriptions[row.name]}</span>
+                    ) : null}
+                  </span>
+                  <span role="cell">
+                    <span className="setup-update-value">{row.installed ? `v${row.installed}` : '—'}</span>
+                    {row.declared ? <span className="setup-update-sub">declared {row.declared}</span> : null}
+                  </span>
+                  <span role="cell">
+                    {row.latest ? (
+                      <a
+                        className={`setup-update-link${row.isOutdated ? ' is-outdated' : ''}`}
+                        href={`https://www.npmjs.com/package/${encodeURIComponent(row.name)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        v{row.latest}
+                        {row.isOutdated ? <span className="setup-update-flag">Outdated</span> : null}
+                      </a>
+                    ) : (
+                      '—'
+                    )}
+                  </span>
+                  <span role="cell">
+                    {row.isOutdated ? (
+                      <button
+                        type="button"
+                        className="setup-update-button setup-update-button--disabled"
+                        disabled
+                        title="Pull the latest Docker image to upgrade."
+                      >
+                        Update
+                      </button>
+                    ) : (
+                      '—'
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </details>
+
+          <div className="setup-update-card__footer">
+            <p className="setup-update-note">Component updates ship with the Docker image.</p>
+          </div>
+        </article>
       </div>
+
     </article>
   );
 

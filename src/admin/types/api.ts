@@ -5,9 +5,13 @@ export type StatusResponse = {
   serial?: string;
   firmwareVersion?: string;
   apiVersion?: string;
+  miniserverIp?: string;
+  miniserverSerial?: string;
   zones?: number;
   activeAdapters?: number;
   paired?: boolean;
+  packages?: Record<string, { installed: string | null; declared: string | null }>;
+  timestamp?: number | string;
 };
 
 export type LogsResponse = {
