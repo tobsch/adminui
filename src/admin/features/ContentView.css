@@ -1756,29 +1756,6 @@
   text-align: center;
 }
 
-.content-linein-bridge-list {
-  margin-top: 1.2rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.8rem;
-}
-
-.content-linein-bridge-list__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.8rem;
-}
-
-.content-linein-bridge-card {
-  padding: 0.8rem 0.9rem;
-  gap: 0.6rem;
-}
-
-.content-linein-bridge-card .content-linein-bridge-list__header h3 {
-  margin-top: 0;
-}
-
 .content-linein-subsection {
   margin-bottom: 1.2rem;
   display: flex;

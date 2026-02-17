@@ -73,10 +73,16 @@ type LineInInputConfig = {
   name?: string;
   iconType?: LineInIconType;
   metadataEnabled?: boolean;
+  autoPlayZoneId?: number;
   source?: {
     type?: LineInSourceType;
     [key: string]: unknown;
   } | null;
+};
+
+type ZoneOption = {
+  id: number;
+  name: string;
 };
 
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.flac', '.m4a', '.aac', '.ogg', '.wav']);
@@ -114,6 +120,7 @@ type LineInFormState = {
   iconType: LineInIconType;
   sourceType: LineInSourceType;
   metadataEnabled: boolean;
+  autoPlayZoneId: string;
   draftId: string;
   sendspinClientId: string;
   bridgeId: string;
@@ -268,19 +275,6 @@ async function fetchLineInBridges(signal?: AbortSignal): Promise<LineInBridgeSum
   }
   const payload = (await res.json()) as LineInBridgeSummary[];
   return Array.isArray(payload) ? payload : [];
-}
-
-async function deleteLineInBridge(bridgeId: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/linein/bridges/${encodeURIComponent(bridgeId)}`, {
-    method: 'DELETE',
-  });
-  if (res.status === 409) {
-    throw new Error('Bridge is still assigned.');
-  }
-  if (!res.ok && res.status !== 204) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || 'Failed to delete bridge.');
-  }
 }
 
 function resolveLineInIconUrl(iconType: LineInIconType): string {
@@ -490,6 +484,7 @@ const createEmptyLineInForm = (): LineInFormState => ({
   iconType: LineInIconType.CdPlayer,
   sourceType: 'bridge',
   metadataEnabled: true,
+  autoPlayZoneId: '',
   draftId: createLineInId(),
   sendspinClientId: '',
   bridgeId: '',
@@ -509,11 +504,34 @@ const normalizeLineInInputs = (inputs: LineInInputConfig[]): LineInInputConfig[]
     name: entry.name,
     iconType: typeof entry.iconType === 'number' ? entry.iconType : LineInIconType.CdPlayer,
     metadataEnabled: typeof entry.metadataEnabled === 'boolean' ? entry.metadataEnabled : true,
+    autoPlayZoneId:
+      typeof entry.autoPlayZoneId === 'number' && Number.isFinite(entry.autoPlayZoneId)
+        ? Math.floor(entry.autoPlayZoneId)
+        : undefined,
     source: {
       type: entry.source?.type ?? 'bridge',
       ...(entry.source ?? {}),
     },
   }));
+};
+
+const normalizeZones = (zones: unknown[] | undefined): ZoneOption[] => {
+  if (!Array.isArray(zones)) return [];
+  return zones
+    .map((zone) => {
+      if (!zone || typeof zone !== 'object') return null;
+      const record = zone as Record<string, unknown>;
+      const idRaw = record.id;
+      const nameRaw = record.name;
+      const id = typeof idRaw === 'number' ? idRaw : typeof idRaw === 'string' ? Number(idRaw) : NaN;
+      if (!Number.isFinite(id) || id <= 0) return null;
+      return {
+        id: Math.floor(id),
+        name: typeof nameRaw === 'string' && nameRaw.trim() ? nameRaw.trim() : `Zone ${Math.floor(id)}`,
+      };
+    })
+    .filter((zone): zone is ZoneOption => Boolean(zone))
+    .sort((a, b) => a.name.localeCompare(b.name));
 };
 
 function normalizeBridge(bridge: SpotifyBridgeConfig): SpotifyBridgeConfig {
@@ -734,6 +752,7 @@ export default function ContentView(): JSX.Element {
   const [storageForm, setStorageForm] = React.useState<StorageFormState>(() => createEmptyStorageForm());
   const [storageModalOpen, setStorageModalOpen] = React.useState(false);
   const [lineInInputs, setLineInInputs] = React.useState<LineInInputConfig[]>([]);
+  const [zoneOptions, setZoneOptions] = React.useState<ZoneOption[]>([]);
   const [lineInModalOpen, setLineInModalOpen] = React.useState(false);
   const lineInNameInputRef = React.useRef<HTMLInputElement | null>(null);
   const [lineInSubmitting, setLineInSubmitting] = React.useState(false);
@@ -741,9 +760,7 @@ export default function ContentView(): JSX.Element {
   const [lineInForm, setLineInForm] = React.useState<LineInFormState>(() => createEmptyLineInForm());
   const [lineInStatuses, setLineInStatuses] = React.useState<Record<string, LineInBridgeStatus>>({});
   const [lineInBridges, setLineInBridges] = React.useState<LineInBridgeSummary[]>([]);
-  const [lineInBridgesLoading, setLineInBridgesLoading] = React.useState(false);
   const [lineInBridgesError, setLineInBridgesError] = React.useState<string | null>(null);
-  const [lineInBridgeDeletingId, setLineInBridgeDeletingId] = React.useState<string | null>(null);
   const [audioServerIp, setAudioServerIp] = React.useState<string>('');
   const [sendspinClients, setSendspinClients] = React.useState<SendspinClient[]>([]);
   const [sendspinLoading, setSendspinLoading] = React.useState(false);
@@ -829,19 +846,13 @@ export default function ContentView(): JSX.Element {
     }
     return map;
   }, [sendspinClients]);
-  const sendspinAssignedMap = React.useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const input of lineInInputs) {
-      if (input.source?.type !== 'sendspin') continue;
-      const clientId = typeof input.source?.clientId === 'string' ? input.source.clientId : '';
-      if (!clientId) continue;
-      const label = input.name || input.id || clientId;
-      const list = map.get(clientId) ?? [];
-      list.push(label);
-      map.set(clientId, list);
+  const zoneNameById = React.useMemo(() => {
+    const map = new Map<number, string>();
+    for (const zone of zoneOptions) {
+      map.set(zone.id, zone.name);
     }
     return map;
-  }, [lineInInputs]);
+  }, [zoneOptions]);
 
   const validateTuneIn = React.useCallback(
     async (value: string): Promise<{ ok: boolean; message?: string }> => {
@@ -916,6 +927,7 @@ export default function ContentView(): JSX.Element {
         });
         setAudioServerIp(typeof currentAudioServerIp === 'string' ? currentAudioServerIp : '');
         setLineInInputs(Array.isArray(lineIn) ? normalizeLineInInputs(lineIn) : []);
+        setZoneOptions(normalizeZones(cfg.config?.zones));
         if (currentRadio.trim()) {
           void validateTuneIn(currentRadio);
         }
@@ -1303,12 +1315,17 @@ export default function ContentView(): JSX.Element {
         typeof sourceRecord.vad_threshold_db === 'number' ? String(sourceRecord.vad_threshold_db) : '';
       const vadHoldMs =
         typeof sourceRecord.vad_hold_ms === 'number' ? String(sourceRecord.vad_hold_ms) : '';
+      const autoPlayZoneId =
+        typeof input.autoPlayZoneId === 'number' && Number.isFinite(input.autoPlayZoneId)
+          ? String(Math.floor(input.autoPlayZoneId))
+          : '';
       setLineInEditingId(input.id ?? null);
       const nextForm: LineInFormState = {
         name: input.name ?? '',
         iconType: typeof input.iconType === 'number' ? input.iconType : LineInIconType.CdPlayer,
         sourceType: input.source?.type ?? 'bridge',
         metadataEnabled: typeof input.metadataEnabled === 'boolean' ? input.metadataEnabled : true,
+        autoPlayZoneId,
         draftId: input.id ?? createLineInId(),
         sendspinClientId,
         bridgeId,
@@ -1742,6 +1759,7 @@ export default function ContentView(): JSX.Element {
             name: entry.name,
             iconType: entry.iconType,
             metadataEnabled: entry.metadataEnabled,
+            autoPlayZoneId: entry.autoPlayZoneId,
             source: entry.source ?? {},
           })),
         },
@@ -1755,7 +1773,6 @@ export default function ContentView(): JSX.Element {
   const refreshLineInBridges = React.useCallback(async (): Promise<void> => {
     if (lineInBridgeRefreshInFlight.current) return;
     lineInBridgeRefreshInFlight.current = true;
-    setLineInBridgesLoading(true);
     setLineInBridgesError(null);
     const controller = new AbortController();
     let timedOut = false;
@@ -1763,7 +1780,6 @@ export default function ContentView(): JSX.Element {
       timedOut = true;
       controller.abort();
       lineInBridgeRefreshInFlight.current = false;
-      setLineInBridgesLoading(false);
       setLineInBridgesError('Bridge refresh timed out.');
     }, 5000);
     try {
@@ -1784,26 +1800,9 @@ export default function ContentView(): JSX.Element {
       if (!timedOut) {
         window.clearTimeout(watchdog);
         lineInBridgeRefreshInFlight.current = false;
-        setLineInBridgesLoading(false);
       }
     }
   }, []);
-
-  const handleLineInBridgeDelete = React.useCallback(
-    async (bridgeId: string): Promise<void> => {
-      if (!bridgeId || lineInBridgeDeletingId === bridgeId) return;
-      setLineInBridgeDeletingId(bridgeId);
-      try {
-        await deleteLineInBridge(bridgeId);
-        setLineInBridges((prev) => prev.filter((bridge) => bridge.bridge_id !== bridgeId));
-      } catch (err) {
-        setLineInBridgesError(err instanceof Error ? err.message : 'Unable to delete bridge.');
-      } finally {
-        setLineInBridgeDeletingId(null);
-      }
-    },
-    [lineInBridgeDeletingId],
-  );
 
   const handleLineInSave = React.useCallback(async (): Promise<void> => {
     if (lineInSubmitting) return;
@@ -1820,6 +1819,11 @@ export default function ContentView(): JSX.Element {
     }
     setLineInSubmitting(true);
     try {
+      const parsedAutoPlayZoneId = parseNumberOrNull(lineInForm.autoPlayZoneId);
+      const autoPlayZoneId =
+        lineInForm.sourceType === 'sendspin' && parsedAutoPlayZoneId != null && parsedAutoPlayZoneId > 0
+          ? Math.floor(parsedAutoPlayZoneId)
+          : undefined;
       const nextInputs = [...lineInInputs];
       if (lineInEditingId) {
         const idx = nextInputs.findIndex((entry) => entry.id === lineInEditingId);
@@ -1918,6 +1922,7 @@ export default function ContentView(): JSX.Element {
           name,
           iconType: lineInForm.iconType ?? LineInIconType.CdPlayer,
           metadataEnabled: lineInForm.metadataEnabled,
+          autoPlayZoneId,
           source: nextSource,
         };
         if (idx >= 0) {
@@ -1977,6 +1982,7 @@ export default function ContentView(): JSX.Element {
           name,
           iconType: lineInForm.iconType ?? LineInIconType.CdPlayer,
           metadataEnabled: lineInForm.metadataEnabled,
+          autoPlayZoneId,
           source: nextSource,
         });
       }
@@ -2976,7 +2982,7 @@ export default function ContentView(): JSX.Element {
 	                          }
 	                          meta={
 	                            <>
-	                              <span className="content-linein-source">
+                              <span className="content-linein-source">
 	                                {(() => {
 	                                  const sourceType = input.source?.type ?? 'ingest';
 	                                  if (sourceType === 'bridge') {
@@ -2984,8 +2990,13 @@ export default function ContentView(): JSX.Element {
 	                                  }
 	                                  return sourceType;
 	                                })()}
-	                              </span>
-	                              {input.id && input.source?.type === 'bridge' && (
+                              </span>
+                              {typeof input.autoPlayZoneId === 'number' && input.autoPlayZoneId > 0 && (
+                                <span className="content-linein-source">
+                                  Autoplay: {zoneNameById.get(input.autoPlayZoneId) ?? `Zone ${input.autoPlayZoneId}`}
+                                </span>
+                              )}
+                              {input.id && input.source?.type === 'bridge' && (
 	                                <div className="content-linein-status-row">
 	                                  {(() => {
 	                                    const status = lineInStatuses[input.id ?? ''];
@@ -3100,99 +3111,6 @@ export default function ContentView(): JSX.Element {
                 )}
               </div>
             </div>
-            <article className="content-card content-card--wide content-linein-bridge-card">
-              <div className="content-linein-bridge-list">
-                <div className="content-linein-bridge-list__header">
-                  <div className="content-linein-subsection__header">
-                    <h3>Registered bridges</h3>
-                    <span>Devices that can feed line-in inputs.</span>
-                  </div>
-                </div>
-                {lineInBridgesError && <p className="content-linein-error">{lineInBridgesError}</p>}
-                {lineInBridges.length > 0 || sendspinClients.length > 0 ? (
-                  <div className="content-list list-dividers">
-                    {lineInBridges.map((bridge) => (
-                      <Row
-                        key={bridge.bridge_id}
-                        title={<span className="row__name">{bridge.hostname ?? 'Bridge'}</span>}
-                        subtitle={
-                          <span className="row__code" title={bridge.ip ?? bridge.bridge_id}>
-                            {bridge.ip ?? bridge.bridge_id}
-                          </span>
-                        }
-                        meta={
-                          <>
-                            <span>Version: {bridge.version ?? '—'}</span>
-                            <span>Seen: {bridge.last_seen ?? '—'}</span>
-                            <span>Assigned: {bridge.assigned_input_id ?? '—'}</span>
-                          </>
-                        }
-                        actions={
-                          <button
-                            type="button"
-                            className="btn btn--danger-link"
-                            onClick={() => handleLineInBridgeDelete(bridge.bridge_id)}
-                            disabled={Boolean(bridge.assigned_input_id) || lineInBridgeDeletingId === bridge.bridge_id}
-                          >
-                            {lineInBridgeDeletingId === bridge.bridge_id ? 'Removing…' : 'Remove'}
-                          </button>
-                        }
-                      />
-                    ))}
-                    {sendspinClients.map((client) => {
-                      const stateLabel = formatLineInState(client.sourceState);
-                      const signalLabel = formatLineInState(client.sourceSignal);
-                      const statusLabel = [stateLabel, signalLabel].filter(Boolean).join(' / ') || '—';
-                      const assignedList =
-                        client.clientId && sendspinAssignedMap.has(client.clientId)
-                          ? sendspinAssignedMap.get(client.clientId)!
-                          : [];
-                      const assignedLabel = assignedList.length ? assignedList.join(', ') : '—';
-                      return (
-                        <Row
-                          key={`sendspin-${client.clientId ?? client.id}`}
-                          title={<span className="row__name">{client.name || 'Sendspin source'}</span>}
-                          subtitle={
-                            <span className="row__code" title={client.clientId || client.id}>
-                              {client.clientId || client.id}
-                            </span>
-                          }
-                          meta={
-                            <>
-                              <span>Type: Sendspin</span>
-                              <span>Status: {statusLabel}</span>
-                              <span>Assigned: {assignedLabel}</span>
-                            </>
-                          }
-                        />
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="content-body-copy content-body-copy--muted">
-                    <p>No bridges or Sendspin sources registered yet.</p>
-                    <p>Install the bridge to make line-in devices available:</p>
-                    <ol className="content-linein-info__steps">
-                      <li>
-                        Download the binary from{' '}
-                        <a
-                          href="https://github.com/lox-audioserver/lox-linein-bridge/releases"
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          here
-                        </a>
-                        , and place it in <code>/usr/local/bin</code>.
-                      </li>
-                      <li>
-                        Run:
-                        <code>sudo lox-input-bridge install</code>
-                      </li>
-                    </ol>
-                  </div>
-                )}
-              </div>
-            </article>
           </div>
         </section>
       )}
@@ -3639,6 +3557,30 @@ export default function ContentView(): JSX.Element {
                             </label>
                           </div>
                           {sendspinError && <p className="content-linein-error">{sendspinError}</p>}
+                        </div>
+                        <div className="content-linein-info__vad">
+                          <p className="content-linein-info__label">Autoplay</p>
+                          <div className="content-linein-info__select">
+                            <label htmlFor="linein-autoplay-zone">Default autoplay zone</label>
+                            <div className="content-linein-select-row">
+                              <select
+                                id="linein-autoplay-zone"
+                                className="content-input-select"
+                                value={lineInForm.autoPlayZoneId}
+                                onChange={(e) => setLineInForm((prev) => ({ ...prev, autoPlayZoneId: e.target.value }))}
+                              >
+                                <option value="">Disabled</option>
+                                {zoneOptions.map((zone) => (
+                                  <option key={zone.id} value={String(zone.id)}>
+                                    {zone.name} (#{zone.id})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <p className="content-linein-info__hint">
+                              Starts this Sendspin input automatically in the selected zone when signal appears.
+                            </p>
+                          </div>
                         </div>
                         <div className="content-linein-info__vad">
                           <p className="content-linein-info__label">Capture settings</p>
