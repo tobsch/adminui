@@ -1,7 +1,7 @@
 import React from 'react';
 import './ZonesView.css';
 import { getConfig } from '../services/setupApi';
-import { updateZones, purgeZoneFavorites, purgeZoneRecents } from '../services/zonesApi';
+import { updateZones } from '../services/zonesApi';
 import { useGlobalAlert } from '../components/GlobalAlert';
 import { useConfirm } from '../components/ConfirmDialog';
 import InlineState from '../components/InlineState';
@@ -25,7 +25,7 @@ import {
   type SqueezeliteClient,
   type SpotifyDevice,
 } from '../services/transportsApi';
-import type { ZoneInputConfig, ZoneTransportConfig } from '@/domain/config/types';
+import type { ZoneInputConfig, ZoneStateConfig, ZoneTransportConfig } from '@/domain/config/types';
 import type { TransportConfigDefinition } from '@/outputs/types';
 import type { SpotifyAccountConfig } from '@/domain/config/types';
 
@@ -36,9 +36,16 @@ interface Zone {
   sourceSerial?: string;
   sourceMac?: string;
   inputs?: ZoneInputConfig;
+  state?: ZoneStateConfig;
   transport?: ZoneTransportConfig | null;
   transports?: ZoneTransportConfig[];
 }
+
+const STATE_CONTROLLER_OPTIONS = [
+  { value: 'internal', label: 'Internal' },
+  { value: 'beolink', label: 'BeoLink' },
+  { value: 'sonos', label: 'Sonos' },
+] as const;
 
 type AudioServerExtension = {
   mac?: string;
@@ -101,7 +108,6 @@ export default function ZonesView(): JSX.Element {
   const [transportDefinitions, setTransportDefinitions] = React.useState<TransportConfigDefinition[]>([]);
   const [hasSpotifyAccounts, setHasSpotifyAccounts] = React.useState(false);
   const [spotifyDiscovery, setSpotifyDiscovery] = React.useState<Record<number, SpotifyDiscoveryState>>({});
-  const [maintenanceState, setMaintenanceState] = React.useState<Record<number, ZoneMaintenanceIndicator>>({});
   const [tileOutputLatencyDrafts, setTileOutputLatencyDrafts] = React.useState<Record<number, string>>({});
   const [outputFilter, setOutputFilter] = React.useState<'all' | 'assigned' | 'unassigned'>('all');
   const [zoneQuery, setZoneQuery] = React.useState('');
@@ -280,44 +286,6 @@ export default function ZonesView(): JSX.Element {
     });
     return groups;
   }, [displayGroups, outputFilter, zoneQuery]);
-
-  const updateZoneMaintenance = React.useCallback((zoneId: number, patch: Partial<ZoneMaintenanceIndicator>) => {
-    setMaintenanceState((prev) => ({
-      ...prev,
-      [zoneId]: {
-        ...(prev[zoneId] ?? {}),
-        ...patch,
-      },
-    }));
-  }, []);
-
-  const handleZoneFavoritesPurge = React.useCallback(
-    async (zoneId: number) => {
-      updateZoneMaintenance(zoneId, { favoritesPurge: true });
-      try {
-        await purgeZoneFavorites(zoneId);
-      } catch (err) {
-        pushAlert({ tone: 'error', title: 'Purge failed', message: `Failed to purge favorites: ${String(err)}` });
-      } finally {
-        updateZoneMaintenance(zoneId, { favoritesPurge: false });
-      }
-    },
-    [pushAlert, updateZoneMaintenance],
-  );
-
-  const handleZoneRecentsPurge = React.useCallback(
-    async (zoneId: number) => {
-      updateZoneMaintenance(zoneId, { recentsPurge: true });
-      try {
-        await purgeZoneRecents(zoneId);
-      } catch (err) {
-        pushAlert({ tone: 'error', title: 'Purge failed', message: `Failed to purge recents: ${String(err)}` });
-      } finally {
-        updateZoneMaintenance(zoneId, { recentsPurge: false });
-      }
-    },
-    [pushAlert, updateZoneMaintenance],
-  );
 
   const totalZones = zoneGroups.reduce((sum, g) => sum + g.zones.length, 0);
 
@@ -509,9 +477,45 @@ export default function ZonesView(): JSX.Element {
     }
   }
 
-  async function handleTransportChange(zoneId: number, transport: ZoneTransportConfig | null): Promise<void> {
+  async function handleStateControllerChange(zone: Zone, controller: string): Promise<void> {
+    const binding = resolveStateControllerBinding(zone);
+    if ((controller === 'beolink' || controller === 'sonos') && !binding.selectable) {
+      pushAlert({
+        tone: 'warn',
+        title: 'State controller unavailable',
+        message: 'Select an output with a valid host/IP first.',
+      });
+      return;
+    }
+    const nextState = buildNextZoneState(zone.state, controller, binding.outputIp);
     setSaving(true);
+    try {
+      setZoneGroups((prev) =>
+        prev.map((group) => ({
+          ...group,
+          zones: group.zones.map((z) => (z.id === zone.id ? { ...z, state: nextState } : z)),
+        })),
+      );
+      await updateZones([{ id: zone.id, state: nextState }]);
+    } catch (err) {
+      pushAlert({
+        tone: 'error',
+        title: 'Update failed',
+        message: `Failed to update state controller: ${String(err)}`,
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleTransportChange(zone: Zone, transport: ZoneTransportConfig | null): Promise<void> {
+    setSaving(true);
+    const zoneId = zone.id;
     const transports = transport ? [transport] : [];
+    const outputIp = extractOutputHostOrIp(transport);
+    const currentController = resolveZoneStateController(zone);
+    const nextController = resolveControllerForTransport(transport, currentController, outputIp);
+    const nextState = buildNextZoneState(zone.state, nextController, outputIp);
     try {
       setZoneGroups((prev) =>
         prev.map((group) => ({
@@ -522,12 +526,13 @@ export default function ZonesView(): JSX.Element {
                   ...z,
                   transport,
                   transports,
+                  state: nextState,
                 }
               : z,
           ),
         })),
       );
-      await updateZones([{ id: zoneId, transports }]);
+      await updateZones([{ id: zoneId, transports, state: nextState }]);
     } catch (err) {
       pushAlert({ tone: 'error', title: 'Update failed', message: `Failed to update outputs: ${String(err)}` });
     } finally {
@@ -675,7 +680,19 @@ export default function ZonesView(): JSX.Element {
                     }
                   }
                   const zoneOrigin = zone.source || group.label || 'AudioServer';
-                  const maintenance = maintenanceState[zone.id] ?? {};
+                  const stateController = resolveZoneStateController(zone);
+                  const stateBinding = resolveStateControllerBinding(zone);
+                  const stateControllerValue = stateBinding.selectable ? stateController : 'internal';
+                  const stateControllerMeta = !stateBinding.selectable
+                    ? 'Needs output with host/IP'
+                    : stateControllerValue === 'sonos'
+                      ? 'External state via Sonos output'
+                      : stateControllerValue === 'beolink'
+                        ? 'External state via BeoLink output'
+                        : 'Internal playback state';
+                  const stateRowClassName = `zone-state-row${
+                    stateControllerValue === 'internal' ? '' : ' is-external'
+                  }`;
                   const hasWebPlayer = zoneHasWebPlayer(zone);
                   const snapcastClientIds =
                     primaryTransport?.id === 'snapcast' ? extractClientIds(primaryTransport) : [];
@@ -768,6 +785,31 @@ export default function ZonesView(): JSX.Element {
                         </div>
                         <div className="zone-section">
                           <div className="zone-section-head">
+                            <p className="zone-section-label">State</p>
+                          </div>
+                          <div className={stateRowClassName}>
+                            <span className="zone-state-row__label-wrap">
+                              <span className="zone-state-row__label">Controller</span>
+                              <span className="zone-state-row__meta">{stateControllerMeta}</span>
+                            </span>
+                            <div className="zone-state-row__control">
+                              <select
+                                value={stateControllerValue}
+                                disabled={saving || !stateBinding.selectable}
+                                onChange={(event) => void handleStateControllerChange(zone, event.target.value)}
+                                aria-label={`State controller for ${zone.name}`}
+                              >
+                                {STATE_CONTROLLER_OPTIONS.map((option) => (
+                                  <option key={option.value} value={option.value}>
+                                    {option.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="zone-section">
+                          <div className="zone-section-head">
                             <p className="zone-section-label">Output</p>
                           </div>
                           <div className="zone-output-row">
@@ -849,39 +891,6 @@ export default function ZonesView(): JSX.Element {
                                   <p className="zone-output-latency__hint">{latencyHint}</p>
                                 ) : null}
                               </div>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="zone-maintenance zone-maintenance--inline">
-                          <div className="zone-maintenance-row">
-                            <div>
-                              <p className="zone-maintenance-label">Favorites</p>
-                            </div>
-                            <div className="zone-maintenance-controls">
-                              <button
-                                type="button"
-                                className="btn btn--danger-link btn--compact"
-                                onClick={() => void handleZoneFavoritesPurge(zone.id)}
-                                disabled={maintenance.favoritesPurge}
-                              >
-                                {maintenance.favoritesPurge ? 'Purging…' : 'Clear'}
-                              </button>
-                            </div>
-                          </div>
-                          <div className="zone-maintenance-divider" />
-                          <div className="zone-maintenance-row">
-                            <div>
-                              <p className="zone-maintenance-label">Recently played</p>
-                            </div>
-                            <div className="zone-maintenance-controls">
-                              <button
-                                type="button"
-                                className="btn btn--danger-link btn--compact"
-                                onClick={() => void handleZoneRecentsPurge(zone.id)}
-                                disabled={maintenance.recentsPurge}
-                              >
-                                {maintenance.recentsPurge ? 'Purging…' : 'Clear'}
-                              </button>
                             </div>
                           </div>
                         </div>
@@ -973,11 +982,11 @@ export default function ZonesView(): JSX.Element {
 	                                    tone: 'danger',
 	                                  });
 	                                  if (ok) {
-	                                    void handleTransportChange(activeZoneInfo.zone.id, null);
-	                                  }
-	                                }}
-	                              >
-	                                Clear
+                                    void handleTransportChange(activeZoneInfo.zone, null);
+                                  }
+                                }}
+                              >
+                                Clear
 	                              </button>
 	                            )}
 	                          </div>
@@ -987,7 +996,7 @@ export default function ZonesView(): JSX.Element {
                       <ZoneOutputEditor
                         zone={activeZoneInfo.zone}
                         definitions={transportDefinitions}
-                        onChange={(config) => handleTransportChange(activeZoneInfo.zone.id, config)}
+                        onChange={(config) => handleTransportChange(activeZoneInfo.zone, config)}
                         saving={saving}
                         describe={describeTransport}
                       />
@@ -1144,11 +1153,6 @@ type SpotifyDiscoveryState = {
   loading: boolean;
   error: string | null;
   devices: SpotifyDevice[];
-};
-
-type ZoneMaintenanceIndicator = {
-  favoritesPurge?: boolean;
-  recentsPurge?: boolean;
 };
 
 type ZoneOutputEditorProps = {
@@ -1940,6 +1944,20 @@ function ZoneOutputEditor({
     <div className="zone-output-config">
       <div className="card card--pad-sm zone-output-editor">
         <div className="card__header">
+          <div className="zone-output-controller">
+            <div>
+              <p className="zone-output-controller__title">State controller</p>
+              <p className="zone-output-controller__copy">Select where zone playback state is controlled.</p>
+            </div>
+            <label className="zone-output-controller__field">
+              <span className="sr-only">State controller</span>
+              <select defaultValue="internal" disabled aria-label="State controller">
+                <option value="internal">Internal</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div className="card__header">
           <div>
             <p className="card__title">Output type</p>
             <p className="card__subtitle">Pick where this zone should play.</p>
@@ -2719,6 +2737,75 @@ function ZoneSpotifyOffloadSection({
 
 function deriveZoneInputs(zone: Zone): ZoneInputConfig {
   return zone.inputs ? { ...buildDefaultInputs(zone), ...zone.inputs } : buildDefaultInputs(zone);
+}
+
+function resolveZoneStateController(zone: Zone): string {
+  const raw = typeof zone.state?.controller === 'string' ? zone.state.controller.trim().toLowerCase() : '';
+  const normalized = raw.replace(/[\s_-]+/g, '');
+  if (normalized === 'beolink') return 'beolink';
+  if (normalized === 'sonos') return 'sonos';
+  return 'internal';
+}
+
+function resolveStateControllerBinding(zone: Zone): { selectable: boolean; outputIp: string | null } {
+  const outputIp = extractOutputHostOrIp(getPrimaryTransport(zone));
+  return {
+    selectable: Boolean(outputIp),
+    outputIp,
+  };
+}
+
+function buildNextZoneState(
+  previous: ZoneStateConfig | undefined,
+  controller: string,
+  outputIp: string | null,
+): ZoneStateConfig {
+  const next: ZoneStateConfig = { ...(previous ?? {}) };
+  if ((controller === 'beolink' || controller === 'sonos') && outputIp) {
+    next.controller = controller;
+    delete (next as Record<string, unknown>).ip;
+    return next;
+  }
+  next.controller = 'internal';
+  delete (next as Record<string, unknown>).ip;
+  return next;
+}
+
+function resolveControllerForTransport(
+  transport: ZoneTransportConfig | null,
+  currentController: string,
+  outputIp: string | null,
+): string {
+  if (!outputIp) return 'internal';
+  const id = readStringField(transport as Record<string, unknown>, 'id').toLowerCase();
+  if (id === 'sonos') return 'sonos';
+  if (currentController === 'sonos') return 'internal';
+  return currentController;
+}
+
+function extractOutputHostOrIp(transport: ZoneTransportConfig | null): string | null {
+  if (!transport) return null;
+  const record = transport as Record<string, unknown>;
+  const direct =
+    pickNonEmptyString(record.host) ??
+    pickNonEmptyString(record.ip) ??
+    pickNonEmptyString(record.address);
+  if (direct) return direct;
+
+  const controlUrl = pickNonEmptyString(record.controlUrl);
+  if (!controlUrl) return null;
+  try {
+    const parsed = new URL(controlUrl);
+    return parsed.hostname || null;
+  } catch {
+    return null;
+  }
+}
+
+function pickNonEmptyString(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 function buildDefaultInputs(zone: Zone): ZoneInputConfig {
