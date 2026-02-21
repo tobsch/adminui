@@ -1260,10 +1260,6 @@ function ZoneOutputEditor({
     if (!value) return { primary: '' };
     const atParts = value.split('@');
     const base = atParts.length > 1 ? atParts[atParts.length - 1] : value;
-    const dashParts = base.split('-').map((part) => part.trim()).filter(Boolean);
-    if (dashParts.length > 1) {
-      return { primary: dashParts[dashParts.length - 1] };
-    }
     return { primary: base.trim() };
   };
 
