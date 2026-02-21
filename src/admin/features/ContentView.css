@@ -162,7 +162,7 @@
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-size: var(--text-xs);
-  color: rgba(15, 15, 15, 0.55);
+  color: var(--color-muted);
   margin: 0;
   font-weight: 600;
 }
@@ -184,7 +184,7 @@
   text-transform: none;
   border: 1px solid transparent;
   color: var(--color-text);
-  background: #e9e9e9;
+  background: var(--surface-1);
 }
 
 .content-status-pill.tone-active {
@@ -194,20 +194,20 @@
 }
 
 .content-status-pill.tone-idle {
-  background: #e9e9e9;
+  background: var(--surface-1);
   color: var(--color-text);
 }
 
 .content-status-pill.tone-warn {
-  border-color: #e9e9e9;
+  border-color: var(--border);
   color: var(--color-text);
-  background: #e9e9e9;
+  background: var(--surface-1);
 }
 
 .content-status-pill.tone-error {
-  border-color: #e9e9e9;
+  border-color: var(--border);
   color: var(--color-text);
-  background: #e9e9e9;
+  background: var(--surface-1);
 }
 
 .content-hero__stats {
@@ -732,7 +732,7 @@
 
 .content-switch-state.is-on {
   background: var(--color-brand);
-  color: #1d232a;
+  color: var(--color-on-brand);
   border-color: var(--color-brand);
 }
 
@@ -914,7 +914,7 @@
   font-size: var(--text-xs);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: rgba(15, 15, 15, 0.55);
+  color: var(--color-muted);
   margin-bottom: 0.4rem;
 }
 
@@ -1990,7 +1990,7 @@
   font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: rgba(15, 15, 15, 0.5);
+  color: var(--color-muted);
   white-space: nowrap;
 }
 
@@ -2018,9 +2018,9 @@
 }
 
 .content-bridges-actions-row .secondary {
-  background: #f2f3f5;
+  background: var(--surface-1);
   border: 1px solid var(--border);
-  color: #2f3438;
+  color: var(--color-text);
 }
 
 .content-bridges-actions-row .secondary:hover {
@@ -2140,7 +2140,7 @@
   font-size: 0.68rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(15, 15, 15, 0.5);
+  color: var(--color-muted);
 }
 
 .content-share-meta-value {
@@ -2414,11 +2414,11 @@
 .content-dropzone {
   position: relative;
   border-radius: 8px;
-  border: 1px dashed rgba(15, 23, 42, 0.18);
+  border: 1px dashed var(--border);
   padding: 1.1rem 1.2rem;
   display: grid;
   gap: 0.35rem;
-  background: transparent;
+  background: var(--surface-1);
   box-shadow: none;
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, transform 0.14s ease;
   margin-bottom: 0.6rem;
@@ -2462,13 +2462,13 @@
   font-size: 0.78rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: rgba(15, 15, 15, 0.5);
+  color: var(--color-muted);
 }
 
 .content-dropzone.is-active {
-  border-color: rgba(29, 35, 42, 0.35);
+  border-color: var(--border-strong);
   box-shadow: none;
-  background: rgba(15, 23, 42, 0.03);
+  background: color-mix(in srgb, var(--surface-1) 82%, var(--color-highlight));
   transform: none;
 }
 
@@ -2478,29 +2478,29 @@
 }
 
 :root:not([data-theme='dark']) .content-dropzone:hover {
-  border-color: rgba(15, 23, 42, 0.24);
-  background: rgba(15, 23, 42, 0.015);
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--surface-1) 86%, white 14%);
 }
 
 :root:not([data-theme='dark']) .content-dropzone.is-active {
-  border-color: rgba(15, 23, 42, 0.3);
-  background: rgba(15, 23, 42, 0.03);
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--surface-1) 82%, var(--color-highlight));
   box-shadow: none;
 }
 
 :root[data-theme='dark'] .content-dropzone {
-  border-color: rgba(226, 232, 240, 0.2);
-  background: transparent;
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--surface-1) 88%, white 12%);
 }
 
 :root[data-theme='dark'] .content-dropzone:hover {
-  border-color: rgba(226, 232, 240, 0.34);
-  background: rgba(226, 232, 240, 0.04);
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--surface-1) 78%, white 22%);
 }
 
 :root[data-theme='dark'] .content-dropzone.is-active {
-  border-color: rgba(226, 232, 240, 0.42);
-  background: rgba(226, 232, 240, 0.07);
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--surface-1) 70%, white 30%);
 }
 
 .library-storage-list {

@@ -144,6 +144,27 @@
   font-size: 0.85rem;
 }
 
+:root[data-theme='dark'] .api-modal {
+  border-color: var(--border-strong);
+  background: var(--surface-0);
+}
+
+:root[data-theme='dark'] .api-modal__eyebrow,
+:root[data-theme='dark'] .api-modal__body label,
+:root[data-theme='dark'] .api-modal__steps-title,
+:root[data-theme='dark'] .api-modal__steps-meta,
+:root[data-theme='dark'] .api-modal__metric-label,
+:root[data-theme='dark'] .api-modal__metric-note {
+  color: var(--color-muted);
+}
+
+:root[data-theme='dark'] .api-modal__hint,
+:root[data-theme='dark'] .api-modal__waiting-text,
+:root[data-theme='dark'] .api-modal__steps-list,
+:root[data-theme='dark'] .api-modal__paired-text {
+  color: var(--color-subtle);
+}
+
 .api-modal__actions {
   display: flex;
   justify-content: flex-end;
