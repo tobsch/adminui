@@ -23,6 +23,7 @@ export default defineConfig(() => {
     build: {
       outDir: distDir,
       emptyOutDir: true,
+      target: 'es2018',
     },
     server: {
       host: true,
