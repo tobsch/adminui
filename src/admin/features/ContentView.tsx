@@ -222,6 +222,39 @@ const SENDSPIN_FORMAT_DEFAULTS = {
   ingestBitDepth: '16',
 };
 
+function hashSeed(input: string): number {
+  let hash = 0;
+  for (let i = 0; i < input.length; i += 1) {
+    hash = (hash * 31 + input.charCodeAt(i)) >>> 0;
+  }
+  return hash;
+}
+
+function buildLibraryFallbackCover(album?: string, artist?: string): string {
+  const a = (album ?? '').trim();
+  const b = (artist ?? '').trim();
+  const seed = `${a}::${b}` || 'library';
+  const hash = hashSeed(seed);
+  const hue = hash % 360;
+  const hue2 = (hue + 42) % 360;
+  const cx = 18 + (hash % 36);
+  const cy = 20 + ((hash >> 4) % 30);
+  const r = 8 + ((hash >> 8) % 8);
+  const svg = [
+    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 72'>`,
+    `<defs><linearGradient id='g' x1='0' x2='1' y1='0' y2='1'>`,
+    `<stop offset='0%' stop-color='hsl(${hue} 58% 32%)'/>`,
+    `<stop offset='100%' stop-color='hsl(${hue2} 62% 18%)'/>`,
+    `</linearGradient></defs>`,
+    `<rect width='72' height='72' rx='10' fill='url(#g)'/>`,
+    `<circle cx='${cx}' cy='${cy}' r='${r}' fill='rgba(255,255,255,0.2)'/>`,
+    `<rect x='16' y='44' width='40' height='4' rx='2' fill='rgba(255,255,255,0.35)'/>`,
+    `<rect x='22' y='52' width='28' height='3' rx='1.5' fill='rgba(255,255,255,0.25)'/>`,
+    `</svg>`,
+  ].join('');
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
 function parseOptionalNumber(value: string): number | undefined {
   const trimmed = value.trim();
   if (!trimmed) return undefined;
@@ -1129,7 +1162,7 @@ export default function ContentView(): JSX.Element {
       setLibraryCoversError(null);
     }
     try {
-      const payload = await fetchLibraryStorageCovers('local', libraryCoverSlots);
+      const payload = await fetchLibraryStorageCovers('local', 0);
       setLibraryCovers(Array.isArray(payload.covers) ? payload.covers : []);
     } catch (err) {
       setLibraryCovers([]);
@@ -1137,7 +1170,19 @@ export default function ContentView(): JSX.Element {
     } finally {
       setLibraryCoversLoading(false);
     }
-  }, [libraryCoverSlots]);
+  }, []);
+
+  const scheduleLibraryCoverRefresh = React.useCallback((): void => {
+    // Small libraries can finish before the status poll notices "scanning".
+    window.setTimeout(() => {
+      void refreshLibraryStatus(false);
+      void refreshLibraryCovers(false);
+    }, 2500);
+    window.setTimeout(() => {
+      void refreshLibraryStatus(false);
+      void refreshLibraryCovers(false);
+    }, 7000);
+  }, [refreshLibraryCovers, refreshLibraryStatus]);
 
   React.useEffect(() => {
     void refreshLibraryCovers(true);
@@ -1412,7 +1457,7 @@ export default function ContentView(): JSX.Element {
   React.useEffect(() => {
     const prev = libraryStatusRef.current;
     libraryStatusRef.current = libraryStatus;
-    if (prev === 1 && libraryStatus === 0) {
+    if (prev === 1 && libraryStatus !== 1) {
       void refreshLibraryCovers(false);
     }
   }, [libraryStatus, refreshLibraryCovers]);
@@ -1542,6 +1587,7 @@ export default function ContentView(): JSX.Element {
       await triggerLibraryRescan();
       setLibraryMessage('Library rescan started. New tracks will appear shortly.');
       await refreshLibraryStatus(false);
+      scheduleLibraryCoverRefresh();
     } catch (err) {
       setLibraryError(err instanceof Error ? err.message : 'Failed to trigger rescan');
     } finally {
@@ -1577,6 +1623,7 @@ export default function ContentView(): JSX.Element {
         message: `Uploaded ${audioFiles.length} file${audioFiles.length === 1 ? '' : 's'}${suffix}. Library rescan started; new tracks will appear shortly.`,
       });
       void refreshLibraryStatus(true);
+      scheduleLibraryCoverRefresh();
     } catch (err) {
       setLibraryUploadFeedback({
         type: 'error',
@@ -2251,8 +2298,10 @@ export default function ContentView(): JSX.Element {
       account.user ||
       account.email,
   );
-  const visibleLibraryCovers = libraryCovers.slice(0, libraryCoverSlots);
-  const libraryCoverPlaceholderCount = Math.max(libraryCoverSlots - visibleLibraryCovers.length, 0);
+  const visibleLibraryCovers = libraryCovers;
+  const libraryCoverPlaceholderCount = libraryCoversLoading
+    ? Math.max(libraryCoverSlots - visibleLibraryCovers.length, 0)
+    : 0;
 
   return (
     <div className="content-layout">
@@ -2695,7 +2744,17 @@ export default function ContentView(): JSX.Element {
                             className="content-library-cover content-library-cover--compact"
                             title={`${cover.album} · ${cover.artist}`}
                           >
-                            <img src={cover.coverurl} alt={`${cover.album} cover`} loading="lazy" />
+                            <img
+                              src={cover.coverurl?.trim() || buildLibraryFallbackCover(cover.album, cover.artist)}
+                              alt={`${cover.album} cover`}
+                              loading="lazy"
+                              onError={(event) => {
+                                const fallback = buildLibraryFallbackCover(cover.album, cover.artist);
+                                if (event.currentTarget.src !== fallback) {
+                                  event.currentTarget.src = fallback;
+                                }
+                              }}
+                            />
                             <button
                               type="button"
                               className="content-library-cover__delete"
@@ -2724,7 +2783,14 @@ export default function ContentView(): JSX.Element {
                             key={`library-cover-placeholder-${index}`}
                             className="content-library-cover content-library-cover--compact content-library-cover--dummy"
                             aria-hidden="true"
-                          />
+                          >
+                            <img
+                              src={buildLibraryFallbackCover(`Library ${index + 1}`, 'Local')}
+                              alt=""
+                              loading="lazy"
+                              aria-hidden="true"
+                            />
+                          </div>
                         ))}
                       </div>
                     </div>

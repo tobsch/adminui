@@ -508,13 +508,21 @@
   font-size: 0.7rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: rgba(15, 15, 15, 0.5);
+  color: var(--color-subtle);
 }
 
 .content-library-stats__value {
   font-size: 1rem;
   font-weight: 700;
   color: var(--color-text);
+}
+
+:root[data-theme='dark'] .content-library-stats__label {
+  color: rgba(225, 231, 239, 0.78);
+}
+
+:root[data-theme='dark'] .content-library-stats__value {
+  color: rgba(245, 248, 252, 0.96);
 }
 
 .content-library-rescan--inline {
@@ -2406,12 +2414,12 @@
 .content-dropzone {
   position: relative;
   border-radius: 8px;
-  border: 2px dashed rgba(15, 23, 42, 0.2);
+  border: 1px dashed rgba(15, 23, 42, 0.18);
   padding: 1.1rem 1.2rem;
   display: grid;
   gap: 0.35rem;
-  background: var(--surface-0);
-  box-shadow: 0 20px 46px -34px rgba(0, 0, 0, 0.4);
+  background: transparent;
+  box-shadow: none;
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, transform 0.14s ease;
   margin-bottom: 0.6rem;
   cursor: pointer;
@@ -2458,15 +2466,41 @@
 }
 
 .content-dropzone.is-active {
-  border-color: rgba(29, 35, 42, 0.5);
-  box-shadow: 0 24px 50px -30px rgba(29, 35, 42, 0.45);
-  background: var(--surface-0);
+  border-color: rgba(29, 35, 42, 0.35);
+  box-shadow: none;
+  background: rgba(15, 23, 42, 0.03);
   transform: none;
 }
 
 .content-dropzone.is-disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+:root:not([data-theme='dark']) .content-dropzone:hover {
+  border-color: rgba(15, 23, 42, 0.24);
+  background: rgba(15, 23, 42, 0.015);
+}
+
+:root:not([data-theme='dark']) .content-dropzone.is-active {
+  border-color: rgba(15, 23, 42, 0.3);
+  background: rgba(15, 23, 42, 0.03);
+  box-shadow: none;
+}
+
+:root[data-theme='dark'] .content-dropzone {
+  border-color: rgba(226, 232, 240, 0.2);
+  background: transparent;
+}
+
+:root[data-theme='dark'] .content-dropzone:hover {
+  border-color: rgba(226, 232, 240, 0.34);
+  background: rgba(226, 232, 240, 0.04);
+}
+
+:root[data-theme='dark'] .content-dropzone.is-active {
+  border-color: rgba(226, 232, 240, 0.42);
+  background: rgba(226, 232, 240, 0.07);
 }
 
 .library-storage-list {
