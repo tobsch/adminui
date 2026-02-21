@@ -47,6 +47,7 @@ export type LibraryStatusResponse = {
 };
 
 export type LibraryCoverSample = {
+  id: string;
   album: string;
   artist: string;
   coverurl: string;
@@ -107,6 +108,41 @@ export async function triggerLibraryRescan(): Promise<void> {
   await requestOk(`${API_BASE}/content/library/rescan`, {
     method: 'POST',
     errorMessage: 'Failed to trigger library rescan',
+  });
+}
+
+export type LibraryDeleteResponse = {
+  result?: {
+    deletedTracks?: number;
+    deletedFiles?: number;
+    missingFiles?: number;
+  };
+};
+
+export async function deleteLibraryTrack(audiopath: string): Promise<LibraryDeleteResponse> {
+  return requestJson(`${API_BASE}/content/library/tracks`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ audiopath }),
+    errorMessage: 'Failed to remove track',
+  });
+}
+
+export async function deleteLibraryAlbum(id: string): Promise<LibraryDeleteResponse> {
+  return requestJson(`${API_BASE}/content/library/albums`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+    errorMessage: 'Failed to remove album',
+  });
+}
+
+export async function deleteLibraryArtist(id: string): Promise<LibraryDeleteResponse> {
+  return requestJson(`${API_BASE}/content/library/artists`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+    errorMessage: 'Failed to remove artist',
   });
 }
 

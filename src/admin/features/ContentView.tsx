@@ -10,6 +10,7 @@ import {
   fetchLibraryStorageStatus,
   uploadLibraryAudio,
   triggerLibraryRescan,
+  deleteLibraryAlbum,
   deleteSpotifyAccount,
   fetchSpotifyAuthLink,
   fetchLibraryStorages,
@@ -737,6 +738,10 @@ export default function ContentView(): JSX.Element {
   const [libraryUploadFeedback, setLibraryUploadFeedback] = React.useState<{ type: 'success' | 'error'; message: string } | null>(
     null,
   );
+  const [libraryDeleteFeedback, setLibraryDeleteFeedback] = React.useState<{ type: 'success' | 'error'; message: string } | null>(
+    null,
+  );
+  const [libraryDeletingAlbumId, setLibraryDeletingAlbumId] = React.useState<string | null>(null);
   const [libraryDragActive, setLibraryDragActive] = React.useState(false);
   const libraryFileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [libraryStorages, setLibraryStorages] = React.useState<LibraryStorage[]>([]);
@@ -1025,6 +1030,7 @@ export default function ContentView(): JSX.Element {
       spotifyFeedback,
       bridgeFeedback,
       libraryUploadFeedback,
+      libraryDeleteFeedback,
       storageFeedback,
       customRadioFeedback,
       libraryMessage ? { type: 'success' as const, message: libraryMessage } : null,
@@ -1044,6 +1050,7 @@ export default function ContentView(): JSX.Element {
     customRadioFeedback,
     libraryCoversError,
     libraryError,
+    libraryDeleteFeedback,
     libraryMessage,
     libraryUploadFeedback,
     pushAlert,
@@ -1565,6 +1572,41 @@ export default function ContentView(): JSX.Element {
       });
     } finally {
       setLibraryUploading(false);
+    }
+  };
+
+  const formatLibraryDeleteMessage = (
+    result?: { deletedTracks?: number; deletedFiles?: number; missingFiles?: number },
+  ): string => {
+    const deletedTracks = Number(result?.deletedTracks ?? 0);
+    const deletedFiles = Number(result?.deletedFiles ?? 0);
+    const missingFiles = Number(result?.missingFiles ?? 0);
+    return `Album removed: ${deletedTracks} track${deletedTracks === 1 ? '' : 's'}, ${deletedFiles} file${
+      deletedFiles === 1 ? '' : 's'
+    } deleted${missingFiles > 0 ? `, ${missingFiles} already missing` : ''}.`;
+  };
+
+  const handleDeleteLibraryAlbum = async (cover: LibraryCoverSample): Promise<void> => {
+    if (!cover?.id || libraryDeletingAlbumId) return;
+    const ok = await confirm({
+      title: 'Delete album from library?',
+      message: 'This removes all album tracks from disk and deletes them from the local library index.',
+      confirmLabel: 'Delete album',
+      cancelLabel: 'Cancel',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setLibraryDeletingAlbumId(cover.id);
+    setLibraryDeleteFeedback(null);
+    try {
+      const payload = await deleteLibraryAlbum(cover.id);
+      setLibraryDeleteFeedback({ type: 'success', message: formatLibraryDeleteMessage(payload.result) });
+      await refreshLibraryStatus(false);
+      await refreshLibraryCovers(false);
+    } catch (err) {
+      setLibraryDeleteFeedback({ type: 'error', message: err instanceof Error ? err.message : 'Failed to remove album' });
+    } finally {
+      setLibraryDeletingAlbumId(null);
     }
   };
 
@@ -2637,11 +2679,32 @@ export default function ContentView(): JSX.Element {
                       <div className="content-library-covers content-library-covers--compact">
                         {visibleLibraryCovers.map((cover, index) => (
                           <div
-                            key={`${cover.album}-${cover.artist}-${index}`}
+                            key={`${cover.id}-${index}`}
                             className="content-library-cover content-library-cover--compact"
                             title={`${cover.album} · ${cover.artist}`}
                           >
                             <img src={cover.coverurl} alt={`${cover.album} cover`} loading="lazy" />
+                            <button
+                              type="button"
+                              className="content-library-cover__delete"
+                              onClick={() => void handleDeleteLibraryAlbum(cover)}
+                              disabled={libraryDeletingAlbumId !== null}
+                              aria-label={`Delete album ${cover.album}`}
+                              title={`Delete album ${cover.album}`}
+                            >
+                              {libraryDeletingAlbumId === cover.id ? (
+                                <span className="content-library-cover__delete-busy" aria-hidden="true">
+                                  ...
+                                </span>
+                              ) : (
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                  <path d="M4 7h16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                                  <path d="M9 7V5.8A1.8 1.8 0 0 1 10.8 4h2.4A1.8 1.8 0 0 1 15 5.8V7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                                  <path d="M7 7l.8 11.2A2 2 0 0 0 9.8 20h4.4a2 2 0 0 0 2-1.8L17 7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                                  <path d="M10 11v5M14 11v5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                                </svg>
+                              )}
+                            </button>
                           </div>
                         ))}
                         {Array.from({ length: libraryCoverPlaceholderCount }).map((_, index) => (

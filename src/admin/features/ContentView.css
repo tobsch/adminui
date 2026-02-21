@@ -2244,6 +2244,8 @@
   border: 0;
   box-shadow: none;
   transition: none;
+  position: relative;
+  overflow: hidden;
 }
 
 .content-library-covers--compact .content-library-cover--compact + .content-library-cover--compact {
@@ -2255,6 +2257,48 @@
   height: 100%;
   object-fit: cover;
   filter: grayscale(35%) contrast(0.95) saturate(0.82);
+}
+
+.content-library-cover__delete {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  border: 1px solid rgba(185, 28, 28, 0.35);
+  background: rgba(180, 35, 24, 0.94);
+  color: #fff;
+  border-radius: 8px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(2px);
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.content-library-cover--compact:hover .content-library-cover__delete,
+.content-library-cover--compact:focus-within .content-library-cover__delete {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.content-library-cover__delete-busy {
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+
+.content-library-cover__delete:disabled {
+  opacity: 0.6;
+  cursor: default;
+  pointer-events: none;
 }
 
 .content-library-cover--dummy {
