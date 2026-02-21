@@ -1025,40 +1025,52 @@ export default function ContentView(): JSX.Element {
   }, [refreshLibraryStatus]);
 
   React.useEffect(() => {
-    const feeds = [
-      radioFeedback,
-      spotifyFeedback,
-      bridgeFeedback,
-      libraryUploadFeedback,
-      libraryDeleteFeedback,
-      storageFeedback,
-      customRadioFeedback,
-      libraryMessage ? { type: 'success' as const, message: libraryMessage } : null,
-      libraryError ? { type: 'error' as const, message: libraryError } : null,
-      storageError ? { type: 'error' as const, message: storageError } : null,
-      customRadioError ? { type: 'error' as const, message: customRadioError } : null,
-      libraryCoversError ? { type: 'error' as const, message: libraryCoversError } : null,
-    ].filter(Boolean) as { type: 'success' | 'error'; message: string }[];
+    if (radioFeedback) pushAlert(radioFeedback);
+  }, [pushAlert, radioFeedback]);
 
-    const latest = feeds[feeds.length - 1];
-    if (latest) {
-      pushAlert(latest);
-    }
-  }, [
-    bridgeFeedback,
-    customRadioError,
-    customRadioFeedback,
-    libraryCoversError,
-    libraryError,
-    libraryDeleteFeedback,
-    libraryMessage,
-    libraryUploadFeedback,
-    pushAlert,
-    radioFeedback,
-    spotifyFeedback,
-    storageError,
-    storageFeedback,
-  ]);
+  React.useEffect(() => {
+    if (spotifyFeedback) pushAlert(spotifyFeedback);
+  }, [pushAlert, spotifyFeedback]);
+
+  React.useEffect(() => {
+    if (bridgeFeedback) pushAlert(bridgeFeedback);
+  }, [bridgeFeedback, pushAlert]);
+
+  React.useEffect(() => {
+    if (libraryUploadFeedback) pushAlert(libraryUploadFeedback);
+  }, [libraryUploadFeedback, pushAlert]);
+
+  React.useEffect(() => {
+    if (libraryDeleteFeedback) pushAlert(libraryDeleteFeedback);
+  }, [libraryDeleteFeedback, pushAlert]);
+
+  React.useEffect(() => {
+    if (storageFeedback) pushAlert(storageFeedback);
+  }, [pushAlert, storageFeedback]);
+
+  React.useEffect(() => {
+    if (customRadioFeedback) pushAlert(customRadioFeedback);
+  }, [customRadioFeedback, pushAlert]);
+
+  React.useEffect(() => {
+    if (libraryMessage) pushAlert({ type: 'success', message: libraryMessage });
+  }, [libraryMessage, pushAlert]);
+
+  React.useEffect(() => {
+    if (libraryError) pushAlert({ type: 'error', message: libraryError });
+  }, [libraryError, pushAlert]);
+
+  React.useEffect(() => {
+    if (storageError) pushAlert({ type: 'error', message: storageError });
+  }, [pushAlert, storageError]);
+
+  React.useEffect(() => {
+    if (customRadioError) pushAlert({ type: 'error', message: customRadioError });
+  }, [customRadioError, pushAlert]);
+
+  React.useEffect(() => {
+    if (libraryCoversError) pushAlert({ type: 'error', message: libraryCoversError });
+  }, [libraryCoversError, pushAlert]);
 
   React.useEffect(() => {
     if (!bridgeModalOpen) return;
@@ -1528,7 +1540,7 @@ export default function ContentView(): JSX.Element {
     setLibraryError(null);
     try {
       await triggerLibraryRescan();
-      setLibraryMessage('Library rescan started');
+      setLibraryMessage('Library rescan started. New tracks will appear shortly.');
       await refreshLibraryStatus(false);
     } catch (err) {
       setLibraryError(err instanceof Error ? err.message : 'Failed to trigger rescan');
@@ -1562,7 +1574,7 @@ export default function ContentView(): JSX.Element {
       const suffix = skipped > 0 ? ` (${skipped} skipped)` : '';
       setLibraryUploadFeedback({
         type: 'success',
-        message: `Uploaded ${audioFiles.length} file${audioFiles.length === 1 ? '' : 's'}${suffix}. Library rescan started.`,
+        message: `Uploaded ${audioFiles.length} file${audioFiles.length === 1 ? '' : 's'}${suffix}. Library rescan started; new tracks will appear shortly.`,
       });
       void refreshLibraryStatus(true);
     } catch (err) {

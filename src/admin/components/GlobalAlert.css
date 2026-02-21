@@ -1,7 +1,7 @@
 .global-alert-layer {
   position: fixed;
-  top: clamp(5.3rem, 10vh, 8.5rem);
-  right: 1rem;
+  top: var(--global-alert-top, clamp(7.2rem, 13vh, 9.6rem));
+  right: clamp(0.8rem, 1vw, 1.2rem);
   pointer-events: none;
   z-index: var(--z-alert);
   display: flex;
@@ -13,86 +13,99 @@
 .global-alert {
   pointer-events: all;
   margin: 0;
-  padding: 0.55rem 0.8rem;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.9);
+  padding: 0.68rem 0.78rem 0.64rem 0.64rem;
+  border-radius: 12px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-0);
   color: var(--color-text);
   box-shadow: var(--shadow-float);
   display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  max-width: 440px;
-  width: min(440px, calc(100% - 2.4rem));
-  backdrop-filter: blur(12px);
+  align-items: flex-start;
+  gap: 0.62rem;
+  max-width: 460px;
+  width: min(460px, calc(100% - 2rem));
+  position: relative;
+  overflow: hidden;
   animation: alert-slide-in 220ms ease both;
 }
 
-:root[data-theme='dark'] .global-alert {
-  background: rgba(15, 20, 27, 0.92);
+.global-alert::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--global-alert-accent, var(--color-info));
 }
 
 .global-alert__content {
   flex: 1;
   min-width: 0;
+  position: relative;
 }
 
 .global-alert__title {
-  font-weight: 800;
-  font-size: 0.86rem;
+  font-weight: 700;
+  font-size: 0.83rem;
   color: var(--color-text);
-  margin-bottom: 0.12rem;
+  letter-spacing: 0.01em;
+  margin-bottom: 0.1rem;
 }
 
 .global-alert__message {
-  font-size: 0.86rem;
+  font-size: 0.84rem;
   color: var(--color-subtle);
-  line-height: 1.35;
+  line-height: 1.32;
   word-break: break-word;
 }
 
-.global-alert__dismiss {
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.85);
-  color: var(--color-muted);
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  cursor: pointer;
+.global-alert__tone {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  color: var(--global-alert-accent, var(--color-info));
+  background: var(--global-alert-accent-soft, rgba(37, 99, 235, 0.16));
+  border: 1px solid var(--global-alert-accent-border, rgba(37, 99, 235, 0.3));
   flex: 0 0 auto;
+  margin-top: 0.06rem;
 }
 
-:root[data-theme='dark'] .global-alert__dismiss {
-  background: rgba(233, 238, 246, 0.08);
-}
-
-.global-alert__dismiss:hover:not(:disabled) {
-  color: var(--color-text);
-  border-color: var(--border-strong);
-  background: var(--surface-0);
+.global-alert__timer {
+  margin-top: 0.45rem;
+  width: 100%;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--global-alert-accent-soft, rgba(37, 99, 235, 0.16));
+  transform-origin: left center;
+  animation-name: global-alert-timer;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
 }
 
 .global-alert--error {
-  border-color: rgba(220, 38, 38, 0.32);
-  background: rgba(220, 38, 38, 0.07);
+  --global-alert-accent: #dc2626;
+  --global-alert-accent-soft: rgba(220, 38, 38, 0.14);
+  --global-alert-accent-border: rgba(220, 38, 38, 0.34);
 }
 
 .global-alert--success {
-  border-color: rgba(22, 163, 74, 0.3);
-  background: rgba(22, 163, 74, 0.07);
+  --global-alert-accent: #16a34a;
+  --global-alert-accent-soft: rgba(22, 163, 74, 0.16);
+  --global-alert-accent-border: rgba(22, 163, 74, 0.34);
 }
 
 .global-alert--warn {
-  border-color: rgba(217, 119, 6, 0.32);
-  background: rgba(217, 119, 6, 0.09);
+  --global-alert-accent: #d97706;
+  --global-alert-accent-soft: rgba(217, 119, 6, 0.18);
+  --global-alert-accent-border: rgba(217, 119, 6, 0.36);
 }
 
 .global-alert--info {
-  border-color: var(--border-strong);
-  background: var(--color-highlight);
+  --global-alert-accent: #2563eb;
+  --global-alert-accent-soft: rgba(37, 99, 235, 0.16);
+  --global-alert-accent-border: rgba(37, 99, 235, 0.34);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -127,5 +140,14 @@
   to {
     opacity: 0;
     transform: translateX(12px);
+  }
+}
+
+@keyframes global-alert-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
   }
 }
