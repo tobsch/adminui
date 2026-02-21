@@ -319,6 +319,12 @@ body::after {
   pointer-events: none;
 }
 
+@media (max-width: 640px) {
+  .app-version {
+    display: none;
+  }
+}
+
 main#app {
   background:
     radial-gradient(1000px 560px at 18% 0%, rgba(255, 255, 255, 0.35), transparent 58%),

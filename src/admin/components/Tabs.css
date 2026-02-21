@@ -179,13 +179,25 @@
 @media (max-width: 640px) {
   .tabs {
     justify-content: flex-start;
-    padding: 0.5rem 1rem 1rem;
-    gap: 0.6rem;
+    padding: 0.35rem 0.8rem 0.55rem;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    align-items: flex-start;
   }
 
   .tabs__inner {
     justify-content: flex-start;
     padding-right: 0;
+    flex: 0 0 100%;
+    width: 100%;
+    min-width: 0;
+    order: 1;
+  }
+
+  .tabs__inner::before,
+  .tabs__inner::after {
+    width: 22px;
+    opacity: 0.95;
   }
 
   .tabs__inner::after {
@@ -193,15 +205,26 @@
   }
 
   .tabs ul {
-    gap: 0.35rem;
-    padding: 0.3rem;
+    gap: 0.22rem;
+    padding: 0.2rem 0.1rem;
   }
 
   .tabs ul button {
-    font-size: 0.78rem;
-    letter-spacing: 0.06em;
-    padding: 0.5rem 0.85rem;
-    min-width: 96px;
+    font-size: 0.73rem;
+    letter-spacing: 0.09em;
+    padding: 0.45rem 0.7rem;
+    min-width: auto;
+    white-space: nowrap;
+    border-radius: 10px;
+  }
+
+  .tabs ul button.active {
+    background: rgba(246, 246, 246, 0.12);
+  }
+
+  .tabs ul button.active::after {
+    width: 22px;
+    bottom: 5px;
   }
 }
 
@@ -592,16 +615,42 @@
 }
 @media (max-width: 640px) {
   .tabs-account {
-    width: 100%;
-    justify-content: flex-start;
+    width: auto;
+    justify-content: flex-end;
     position: static;
     transform: none;
+    order: 2;
+    min-height: 0;
+    margin-left: auto;
+    border: 1px solid var(--border-soft);
+    border-radius: 999px;
+    background: rgba(246, 246, 246, 0.04);
+    padding: 0.08rem 0.14rem;
+  }
+
+  .tabs-account__meta {
+    display: none;
+  }
+
+  .tabs-account__trigger {
+    padding: 0.15rem 0.28rem;
+    min-height: 34px;
+  }
+
+  .tabs-account__avatar {
+    width: 30px;
+    height: 30px;
+  }
+
+  .tabs-account__avatar i {
+    width: 26px;
+    height: 26px;
   }
 
   .tabs-account__menu {
-    right: auto;
-    left: 0;
-    width: 100%;
+    right: 0;
+    left: auto;
+    width: min(320px, calc(100vw - 1.2rem));
   }
 }
 
