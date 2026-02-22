@@ -3274,15 +3274,6 @@ export default function ContentView(): JSX.Element {
                 Provide a label and stream URL. Stations sync to the same store Loxone reads from.
               </p>
             </div>
-            <button
-              type="button"
-              className="content-modal-close"
-              aria-label="Close"
-              onClick={() => closeCustomRadioModal(true)}
-              disabled={customRadioSubmitting}
-            >
-              ×
-            </button>
           </div>
             <div className="content-custom-radio-form">
             <div className="content-custom-radio-field field">
@@ -3356,15 +3347,6 @@ export default function ContentView(): JSX.Element {
                   <h4 id="linein-modal-title">{lineInEditingId ? 'Edit line-in' : 'Add line-in'}</h4>
                   <p className="content-body-copy">Define a line-in source for Loxone zones.</p>
                 </div>
-	                <button
-	                  type="button"
-	                  className="content-modal-close"
-	                  aria-label="Close"
-	                  onClick={() => closeLineInModal()}
-	                  disabled={lineInSubmitting}
-	                >
-	                  ×
-	                </button>
               </div>
               {(() => {
                 const ingestBaseUrl = getLineInIngestBaseUrl();
@@ -3837,15 +3819,6 @@ export default function ContentView(): JSX.Element {
                     Expose bridged service as a Spotify-compatible source.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="content-modal-close"
-                  aria-label="Close"
-                  onClick={() => closeBridgeModal(true)}
-                  disabled={bridgeSubmitting}
-                >
-                  ×
-                </button>
               </div>
               <div className="content-bridge-modal-body">
                 <div className="content-bridge-steps">
@@ -4221,15 +4194,6 @@ export default function ContentView(): JSX.Element {
                     Provide the network details of your NAS or network share. Credentials are optional when guest access is enabled.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="content-modal-close"
-                  aria-label="Close"
-                  onClick={() => closeStorageModal(true)}
-                  disabled={storageSubmitting}
-                >
-                  ×
-                </button>
               </div>
               <div className="library-storage-form">
                 <div className="library-storage-form-section">

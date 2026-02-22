@@ -1146,14 +1146,6 @@ export default function SetupView(): JSX.Element {
                   do not need to be adjusted.
                 </p>
               </div>
-              <button
-                type="button"
-                className="setup-modal-close"
-                onClick={() => setMacModalOpen(false)}
-                aria-label="Close macId override"
-              >
-                ✕
-              </button>
             </div>
             <form
               className="setup-form"
@@ -1248,14 +1240,6 @@ export default function SetupView(): JSX.Element {
                   do not need to be adjusted.
                 </p>
               </div>
-              <button
-                type="button"
-                className="setup-modal-close"
-                onClick={() => setIpModalOpen(false)}
-                aria-label="Close IP override"
-              >
-                ✕
-              </button>
             </div>
             <form
               className="setup-form"
