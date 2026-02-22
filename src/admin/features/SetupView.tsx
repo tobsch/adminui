@@ -63,6 +63,7 @@ export default function SetupView(): JSX.Element {
   const [mixedGroupEnabled, setMixedGroupEnabled] = React.useState(true);
   const [groupsSaving, setGroupsSaving] = React.useState(false);
   const [latestCoreRelease, setLatestCoreRelease] = React.useState<string | null>(null);
+  const [latestCorePrerelease, setLatestCorePrerelease] = React.useState<string | null>(null);
   const [latestUiRelease, setLatestUiRelease] = React.useState<string | null>(null);
   const [componentLatest, setComponentLatest] = React.useState<Record<string, string>>({});
   const [componentDescriptions, setComponentDescriptions] = React.useState<Record<string, string>>({});
@@ -144,14 +145,64 @@ export default function SetupView(): JSX.Element {
     return (await tryLatestRelease()) ?? (await tryRecentRelease()) ?? (await tryLatestTag());
   }
 
+  async function fetchLatestPrereleaseTag(repo: string, signal?: AbortSignal): Promise<string | null> {
+    try {
+      const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=20`, {
+        headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store',
+        signal,
+      });
+      if (!res.ok) return null;
+      const releases = (await res.json()) as Array<{ tag_name?: string; prerelease?: boolean; draft?: boolean }>;
+      const latestPrerelease = releases.find((release) => release.prerelease && !release.draft);
+      return latestPrerelease?.tag_name ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   function normalizeVersion(input: string): { parts: number[]; prerelease: string | null } | null {
     const trimmed = input.trim().replace(/^v/i, '');
     if (!trimmed) return null;
-    const [core, pre] = trimmed.split('-', 2);
+    const [withoutBuild] = trimmed.split('+', 1);
+    const [core, pre] = withoutBuild.split('-', 2);
     const parts = (core ?? '').split('.').map((part) => Number.parseInt(part.replace(/\D+.*$/, ''), 10));
     if (parts.some((part) => Number.isNaN(part))) return null;
     while (parts.length < 3) parts.push(0);
     return { parts, prerelease: pre ? pre.trim() : null };
+  }
+
+  function comparePrerelease(a: string | null, b: string | null): -1 | 0 | 1 {
+    if (!a && !b) return 0;
+    if (!a) return 1;
+    if (!b) return -1;
+
+    const aIds = a.split('.');
+    const bIds = b.split('.');
+    const max = Math.max(aIds.length, bIds.length);
+
+    for (let i = 0; i < max; i += 1) {
+      const ai = aIds[i];
+      const bi = bIds[i];
+      if (ai === undefined) return -1;
+      if (bi === undefined) return 1;
+      if (ai === bi) continue;
+
+      const aiIsNum = /^\d+$/.test(ai);
+      const biIsNum = /^\d+$/.test(bi);
+      if (aiIsNum && biIsNum) {
+        const aNum = Number(ai);
+        const bNum = Number(bi);
+        if (aNum < bNum) return -1;
+        if (aNum > bNum) return 1;
+        continue;
+      }
+      if (aiIsNum && !biIsNum) return -1;
+      if (!aiIsNum && biIsNum) return 1;
+      return ai < bi ? -1 : 1;
+    }
+
+    return 0;
   }
 
   function compareSemver(current: string, latest: string): -1 | 0 | 1 {
@@ -165,10 +216,7 @@ export default function SetupView(): JSX.Element {
       if (a < b) return -1;
       if (a > b) return 1;
     }
-    // Numeric parts equal. Semver: prerelease < release.
-    if (currentNorm.prerelease && !latestNorm.prerelease) return -1;
-    if (!currentNorm.prerelease && latestNorm.prerelease) return 1;
-    return 0;
+    return comparePrerelease(currentNorm.prerelease, latestNorm.prerelease);
   }
 
 
@@ -178,13 +226,16 @@ export default function SetupView(): JSX.Element {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 3500);
     try {
-      const [coreTag, uiTag] = await Promise.all([
+      const [coreTag, corePrereleaseTag, uiTag] = await Promise.all([
         fetchLatestTag('lox-audioserver/lox-audioserver', controller.signal),
+        fetchLatestPrereleaseTag('lox-audioserver/lox-audioserver', controller.signal),
         fetchLatestTag('lox-audioserver/adminui', controller.signal),
       ]);
       const core = normalizeTag(coreTag);
+      const corePrerelease = normalizeTag(corePrereleaseTag);
       const ui = normalizeTag(uiTag);
       setLatestCoreRelease(core || null);
+      setLatestCorePrerelease(corePrerelease || null);
       setLatestUiRelease(ui || null);
 
       await Promise.all(
@@ -395,9 +446,22 @@ export default function SetupView(): JSX.Element {
   const ipTrimmed = ipInput.trim();
   const ipChanged = ipTrimmed !== configuredIp.trim();
   const ipValid = ipTrimmed.length > 0 && !/\s/.test(ipTrimmed);
+  const isContainerized = status?.containerized !== false;
+  const runtimeLabel = isContainerized ? 'Docker' : 'Standalone (git)';
+  const coreUpdateHint = isContainerized
+    ? 'Upgrade by pulling the latest Docker image.'
+    : 'Upgrade by pulling latest code (git) and restarting the service.';
+  const componentUpdateHint = isContainerized
+    ? 'Component updates ship with the Docker image.'
+    : 'Component updates come from your local install; update code and restart.';
   const coreComparison =
     latestCoreRelease && versionLabel !== '—' ? compareSemver(versionLabel, latestCoreRelease) : null;
-  const coreOutdated = coreComparison === -1;
+  const coreIsPrerelease = typeof versionLabel === 'string' && versionLabel.includes('-');
+  const corePrereleaseComparison =
+    coreIsPrerelease && latestCorePrerelease && versionLabel !== '—'
+      ? compareSemver(versionLabel, latestCorePrerelease)
+      : null;
+  const coreOutdated = coreComparison === -1 || corePrereleaseComparison === -1;
   const uiOutdated =
     latestUiRelease && compareSemver(__APP_VERSION__, latestUiRelease) === -1;
   const componentOutdated = COMPONENT_PACKAGES.some((pkg) => {
@@ -426,20 +490,31 @@ export default function SetupView(): JSX.Element {
   const componentsOutdatedCount = componentRows.filter((row) => row.isOutdated).length;
   const componentsInstalledCount = componentRows.filter((row) => row.installed).length;
 
-  const coreIsPrerelease = typeof versionLabel === 'string' && versionLabel.includes('-');
+  const coreCurrentTag = versionLabel !== '—' ? normalizeTag(versionLabel) : '';
+  const coreLatestPrereleaseTag = latestCorePrerelease ? normalizeTag(latestCorePrerelease) : '';
+  const coreMatchesLatestPrerelease = Boolean(
+    coreIsPrerelease &&
+    coreCurrentTag &&
+    coreLatestPrereleaseTag &&
+    coreCurrentTag === coreLatestPrereleaseTag,
+  );
   const coreTone =
     !latestCoreRelease
       ? 'neutral'
-      : coreComparison === -1
+      : coreOutdated
         ? 'warn'
+        : coreMatchesLatestPrerelease
+        ? 'ok'
         : coreComparison === 1
           ? 'neutral'
           : 'ok';
   const coreLabel =
     !latestCoreRelease
       ? 'Unknown'
-      : coreComparison === -1
+      : coreOutdated
         ? 'Outdated'
+        : coreMatchesLatestPrerelease
+        ? 'Up to date'
         : coreComparison === 1
           ? coreIsPrerelease
             ? 'Pre-release'
@@ -541,7 +616,7 @@ export default function SetupView(): JSX.Element {
               <span className="setup-update-kvvalue">{versionLabel !== '—' ? `v${versionLabel}` : '—'}</span>
             </div>
             <div className="setup-update-kvrow">
-              <span className="setup-update-kvlabel">Latest</span>
+              <span className="setup-update-kvlabel">Latest stable</span>
               <span className="setup-update-kvvalue">
                 {latestCoreRelease ? (
                   <a
@@ -565,10 +640,39 @@ export default function SetupView(): JSX.Element {
                 )}
               </span>
             </div>
+            {versionLabel === '—' || coreIsPrerelease || coreCurrentTag !== coreLatestPrereleaseTag ? (
+              <div className="setup-update-kvrow">
+                <span className="setup-update-kvlabel">Latest pre-release</span>
+                <span className="setup-update-kvvalue">
+                  {latestCorePrerelease ? (
+                    <a
+                      className="setup-update-link"
+                      href={`https://github.com/lox-audioserver/lox-audioserver/releases/tag/v${latestCorePrerelease}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      v{latestCorePrerelease}
+                    </a>
+                  ) : (
+                    <a
+                      className="setup-update-link setup-update-link--muted"
+                      href="https://github.com/lox-audioserver/lox-audioserver/releases"
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Check for updates to fetch the latest pre-release tag."
+                    >
+                      View releases
+                    </a>
+                  )}
+                </span>
+              </div>
+            ) : null}
           </div>
           <div className="setup-update-card__footer">
             {coreOutdated ? (
-              <p className="setup-update-note">Upgrade by pulling the latest Docker image.</p>
+              <p className="setup-update-note">{coreUpdateHint}</p>
+            ) : coreMatchesLatestPrerelease ? (
+              <p className="setup-update-note">Running the latest pre-release build.</p>
             ) : coreComparison === 1 ? (
               <p className="setup-update-note">
                 Newer than the latest stable release{coreIsPrerelease ? ' (pre-release).' : '.'}
@@ -706,7 +810,9 @@ export default function SetupView(): JSX.Element {
                         type="button"
                         className="setup-update-button setup-update-button--disabled"
                         disabled
-                        title="Pull the latest Docker image to upgrade."
+                        title={isContainerized
+                          ? 'Pull the latest Docker image to upgrade.'
+                          : 'Pull latest code and restart to upgrade.'}
                       >
                         Update
                       </button>
@@ -720,7 +826,7 @@ export default function SetupView(): JSX.Element {
           </details>
 
           <div className="setup-update-card__footer">
-            <p className="setup-update-note">Component updates ship with the Docker image.</p>
+            <p className="setup-update-note">{componentUpdateHint}</p>
           </div>
         </article>
       </div>
@@ -741,6 +847,10 @@ export default function SetupView(): JSX.Element {
                     : 'Follow these steps to get paired and start using the AudioServer.'}
                 </p>
                 <div className="setup-meta-row">
+                  <div className="setup-meta-item">
+                    <span className="setup-meta-label">Runtime</span>
+                    <span className="setup-meta-value">{runtimeLabel}</span>
+                  </div>
                   <div className="setup-meta-item">
                     <span className="setup-meta-label">Last config update</span>
                     <span className="setup-meta-value">{lastUpdated ?? 'Not available'}</span>

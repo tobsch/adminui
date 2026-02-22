@@ -10,6 +10,7 @@ export type StatusResponse = {
   zones?: number;
   activeAdapters?: number;
   paired?: boolean;
+  containerized?: boolean;
   packages?: Record<string, { installed: string | null; declared: string | null }>;
   timestamp?: number | string;
 };
