@@ -181,12 +181,12 @@ function AlertPlaybackRow({
         >
           {playing ? (
             <svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true" focusable="false">
-              <rect x="0" y="0" width="4" height="16" rx="1.5" fill="#ffffff" />
-              <rect x="10" y="0" width="4" height="16" rx="1.5" fill="#ffffff" />
+              <rect x="0" y="0" width="4" height="16" rx="1.5" fill="currentColor" />
+              <rect x="10" y="0" width="4" height="16" rx="1.5" fill="currentColor" />
             </svg>
           ) : (
             <svg width="16" height="18" viewBox="0 0 16 18" aria-hidden="true" focusable="false">
-              <path d="M2 1L15 9L2 17V1Z" fill="#ffffff" />
+              <path d="M2 1L15 9L2 17V1Z" fill="currentColor" />
             </svg>
           )}
         </button>

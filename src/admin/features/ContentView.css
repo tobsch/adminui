@@ -1852,6 +1852,26 @@
   box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.18);
 }
 
+:root[data-theme='dark'] .content-linein-icon-option {
+  border-color: rgba(246, 246, 246, 0.24);
+  background: color-mix(in srgb, var(--surface-1) 88%, white 12%);
+}
+
+:root[data-theme='dark'] .content-linein-icon-option:hover {
+  border-color: rgba(246, 246, 246, 0.42);
+  background: color-mix(in srgb, var(--surface-1) 78%, white 22%);
+}
+
+:root[data-theme='dark'] .content-linein-icon-option.is-selected {
+  border-color: rgba(246, 246, 246, 0.56);
+  background: color-mix(in srgb, var(--surface-1) 72%, white 28%);
+  box-shadow: 0 0 0 2px rgba(246, 246, 246, 0.18);
+}
+
+:root[data-theme='dark'] .content-linein-icon-option img {
+  filter: brightness(0) invert(0.92) contrast(1.02);
+}
+
 .content-field-required {
   font-size: 0.7rem;
   text-transform: uppercase;
@@ -1859,6 +1879,69 @@
   color: rgba(15, 23, 42, 0.55);
   margin-left: 0.4rem;
   font-weight: 600;
+}
+
+:root[data-theme='dark'] .content-linein-section__title,
+:root[data-theme='dark'] .content-linein-preview-name,
+:root[data-theme='dark'] .content-linein-tips__title,
+:root[data-theme='dark'] .content-linein-info__title,
+:root[data-theme='dark'] .content-linein-details summary,
+:root[data-theme='dark'] .content-linein-bridge-choice__title,
+:root[data-theme='dark'] .content-linein-meta-value,
+:root[data-theme='dark'] .content-linein-info__urls code,
+:root[data-theme='dark'] .content-linein-info__vad-field input,
+:root[data-theme='dark'] .content-linein-subsection__header h3,
+:root[data-theme='dark'] .content-linein-bridge-name,
+:root[data-theme='dark'] .content-linein-bridge-row {
+  color: var(--color-text);
+}
+
+:root[data-theme='dark'] .content-linein-preview-eyebrow,
+:root[data-theme='dark'] .content-linein-preview-id,
+:root[data-theme='dark'] .content-linein-info__copy,
+:root[data-theme='dark'] .content-linein-bridge-choice__eyebrow,
+:root[data-theme='dark'] .content-linein-bridge-choice__hint,
+:root[data-theme='dark'] .content-linein-info__label,
+:root[data-theme='dark'] .content-linein-info__vad-field,
+:root[data-theme='dark'] .content-linein-info__hint,
+:root[data-theme='dark'] .content-linein-subsection__header span,
+:root[data-theme='dark'] .content-linein-bridge-id,
+:root[data-theme='dark'] .content-linein-bridge-row--header {
+  color: var(--color-subtle);
+}
+
+:root[data-theme='dark'] .content-linein-info__label {
+  color: rgba(246, 246, 246, 0.82);
+}
+
+:root[data-theme='dark'] .content-field-required {
+  color: rgba(246, 246, 246, 0.88);
+  background: rgba(246, 246, 246, 0.1);
+  border: 1px solid rgba(246, 246, 246, 0.26);
+  border-radius: 999px;
+  padding: 0.05rem 0.38rem;
+  letter-spacing: 0.07em;
+}
+
+:root[data-theme='dark'] .content-linein-details {
+  background: var(--surface-1);
+  border-color: var(--border);
+}
+
+:root[data-theme='dark'] .content-linein-details summary::before {
+  color: var(--color-subtle);
+}
+
+:root[data-theme='dark'] .content-linein-bridge-choice,
+:root[data-theme='dark'] .content-linein-info__manual,
+:root[data-theme='dark'] .content-linein-meta-grid,
+:root[data-theme='dark'] .content-linein-info__urls code {
+  background: var(--surface-1);
+  border-color: var(--border);
+}
+
+:root[data-theme='dark'] .content-linein-bridge-row--header {
+  background: var(--surface-1);
 }
 
 @media (max-width: 800px) {
@@ -2962,6 +3045,34 @@
   align-items: center;
   gap: 0.6rem;
   flex-wrap: wrap;
+}
+
+:root[data-theme='dark'] .content-bridge-step-label {
+  color: rgba(246, 246, 246, 0.84);
+}
+
+:root[data-theme='dark'] .content-bridge-provider-subtitle,
+:root[data-theme='dark'] .content-widevine-subtitle,
+:root[data-theme='dark'] .content-widevine-details {
+  color: rgba(246, 246, 246, 0.82);
+}
+
+:root[data-theme='dark'] .content-token-textarea {
+  background: var(--surface-1);
+  border-color: var(--border);
+  color: var(--color-text);
+}
+
+:root[data-theme='dark'] .content-widevine-badge {
+  border-color: rgba(246, 246, 246, 0.28);
+  background: rgba(246, 246, 246, 0.1);
+  color: rgba(246, 246, 246, 0.9);
+}
+
+:root[data-theme='dark'] .content-widevine-badge--ok {
+  border-color: rgba(134, 239, 172, 0.45);
+  background: rgba(134, 239, 172, 0.15);
+  color: #dcfce7;
 }
 
 @media (max-width: 680px) {

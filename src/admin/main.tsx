@@ -23,12 +23,34 @@ if (!root) {
 if (typeof document !== 'undefined') {
   const key = 'lox.admin.theme';
   const stored = typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
-  const prefersDark =
+  const mode = stored === 'dark' || stored === 'light' || stored === 'system' ? stored : 'system';
+  if (stored !== 'dark' && stored !== 'light' && stored !== 'system') {
+    try {
+      window.localStorage.setItem(key, 'system');
+    } catch {
+      // ignore
+    }
+  }
+  const getSystemTheme = () =>
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const theme = stored === 'dark' || stored === 'light' ? stored : prefersDark ? 'dark' : 'light';
-  document.documentElement.dataset.theme = theme;
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+      ? 'dark'
+      : 'light';
+  const apply = () => {
+    const theme = mode === 'system' ? getSystemTheme() : mode;
+    document.documentElement.dataset.theme = theme;
+  };
+  apply();
+  if (mode === 'system' && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => apply();
+    if (typeof media.addEventListener === 'function') {
+      media.addEventListener('change', onChange);
+    } else if (typeof media.addListener === 'function') {
+      media.addListener(onChange);
+    }
+  }
 }
 
 // Admin density: compact-only (historically called `dense`).

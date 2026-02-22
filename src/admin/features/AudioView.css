@@ -1027,6 +1027,14 @@
   line-height: 1.4;
 }
 
+:root[data-theme='dark'] .audio-card__id-plain {
+  color: rgba(246, 246, 246, 0.72);
+}
+
+:root[data-theme='dark'] .audio-card__subtitle {
+  color: rgba(246, 246, 246, 0.84);
+}
+
 
 .audio-tech {
    border: 1px solid var(--border-soft);  border-radius: 8px;

@@ -716,9 +716,10 @@
   width: 42px;
   height: 24px;
   border-radius: 999px;
-  background: rgba(29, 35, 42, 0.18);
+  background: rgba(29, 35, 42, 0.36);
+  border: 1px solid rgba(29, 35, 42, 0.42);
   position: relative;
-  transition: background 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease;
 }
 
 .setup-toggle__control::after {
@@ -729,7 +730,7 @@
   width: 18px;
   height: 18px;
   border-radius: 999px;
-  background: var(--surface-0);
+  background: rgba(255, 255, 255, 0.92);
   box-shadow: 0 4px 10px -6px rgba(0, 0, 0, 0.4);
   transition: transform 0.2s ease;
 }
@@ -748,12 +749,34 @@
 }
 
 .setup-toggle input:disabled + .setup-toggle__control {
-  opacity: 0.6;
+  opacity: 1;
   cursor: not-allowed;
+  background: rgba(29, 35, 42, 0.26);
+  border-color: rgba(29, 35, 42, 0.38);
+}
+
+.setup-toggle input:disabled + .setup-toggle__control::after {
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 0 0 1px rgba(29, 35, 42, 0.24);
 }
 
 .setup-toggle--disabled {
-  opacity: 0.7;
+  opacity: 1;
+}
+
+:root[data-theme='dark'] .setup-toggle__control {
+  background: rgba(246, 246, 246, 0.28);
+  border-color: rgba(246, 246, 246, 0.45);
+}
+
+:root[data-theme='dark'] .setup-toggle input:disabled + .setup-toggle__control {
+  background: rgba(246, 246, 246, 0.18);
+  border-color: rgba(246, 246, 246, 0.38);
+}
+
+:root[data-theme='dark'] .setup-toggle input:disabled + .setup-toggle__control::after {
+  background: rgba(246, 246, 246, 0.95);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.28);
 }
 
 .setup-actions button {

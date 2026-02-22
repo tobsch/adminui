@@ -9,7 +9,8 @@ import {
 } from '../config/apiConfig';
 
 type TabKey = string;
-type UiTheme = 'light' | 'dark';
+type UiTheme = 'light' | 'dark' | 'system';
+type EffectiveTheme = 'light' | 'dark';
 const THEME_STORAGE_KEY = 'lox.admin.theme';
 
 interface TabsProps {
@@ -22,12 +23,11 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
   const [apiHost, setApiHost] = React.useState('');
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [hostHistory, setHostHistory] = React.useState<string[]>([]);
+  const [systemTheme, setSystemTheme] = React.useState<EffectiveTheme>(() => resolveSystemTheme());
   const [theme, setTheme] = React.useState<UiTheme>(() => {
-    if (typeof document === 'undefined') return 'light';
     const stored = typeof window !== 'undefined' ? window.localStorage.getItem(THEME_STORAGE_KEY) : null;
-    if (stored === 'dark' || stored === 'light') return stored;
-    const current = document.documentElement.dataset.theme;
-    return current === 'dark' ? 'dark' : 'light';
+    if (stored === 'dark' || stored === 'light' || stored === 'system') return stored;
+    return 'system';
   });
   const accountRef = React.useRef<HTMLDivElement | null>(null);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
@@ -74,9 +74,38 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
     }, 0);
   }, [menuOpen]);
 
+  React.useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (theme !== 'system') {
+      document.documentElement.dataset.theme = theme;
+      return;
+    }
+
+    const applySystemTheme = () => {
+      const next = resolveSystemTheme();
+      setSystemTheme(next);
+      document.documentElement.dataset.theme = next;
+    };
+
+    applySystemTheme();
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => applySystemTheme();
+    if (typeof media.addEventListener === 'function') {
+      media.addEventListener('change', onChange);
+      return () => media.removeEventListener('change', onChange);
+    }
+    if (typeof media.addListener === 'function') {
+      media.addListener(onChange);
+      return () => media.removeListener(onChange);
+    }
+    return undefined;
+  }, [theme]);
+
   const accountDetail = apiHost || hostHistory[0] || 'Default';
   const menuHosts = apiHost ? [apiHost, ...hostHistory.filter((host) => host !== apiHost)] : hostHistory;
-  const themeLabel = theme === 'dark' ? 'Dark' : 'Light';
+  const themeLabel =
+    theme === 'system' ? `System (${systemTheme === 'dark' ? 'Dark' : 'Light'})` : theme === 'dark' ? 'Dark' : 'Light';
 
   return (
     <nav className="tabs" aria-label="Admin navigation">
@@ -255,14 +284,16 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
 	              type="button"
 	              className="tabs-account__menu-item tabs-account__menu-item--toggle"
 	              onClick={() => {
-	                const next: UiTheme = theme === 'dark' ? 'light' : 'dark';
+	                const next: UiTheme = theme === 'system' ? 'dark' : theme === 'dark' ? 'light' : 'system';
 	                setTheme(next);
 	                try {
 	                  window.localStorage.setItem(THEME_STORAGE_KEY, next);
 	                } catch {
 	                  // ignore
 	                }
-	                document.documentElement.dataset.theme = next;
+	                if (next !== 'system') {
+	                  document.documentElement.dataset.theme = next;
+	                }
 	              }}
 	              role="menuitem"
 	            >
@@ -276,6 +307,17 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
       </div>
     </nav>
   );
+}
+
+function resolveSystemTheme(): EffectiveTheme {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+  ) {
+    return 'dark';
+  }
+  return 'light';
 }
 
 function formatLabel(value: string): string {

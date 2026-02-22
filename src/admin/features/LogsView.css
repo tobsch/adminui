@@ -33,7 +33,7 @@
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-size: var(--text-xs);
-  color: rgba(15, 15, 15, 0.55);
+  color: var(--color-muted);
 }
 
 .logs-hero h1:not(.page-hero__title) {
@@ -43,7 +43,7 @@
 
 .logs-subtitle {
   margin: 0;
-  color: rgba(15, 15, 15, 0.62);
+  color: var(--color-subtle);
   font-size: var(--text-sm);
 }
 
@@ -83,7 +83,7 @@
   font-size: var(--text-xs);
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: rgba(15, 15, 15, 0.6);
+  color: var(--color-muted);
 }
 
 .logs-level-strip {
@@ -101,7 +101,7 @@
   font-size: var(--text-xs);
   letter-spacing: 0.02em;
   text-transform: none;
-  color: rgba(15, 15, 15, 0.62);
+  color: var(--color-subtle);
   background: var(--surface-0);
   box-shadow: var(--shadow-soft);
 }
@@ -152,7 +152,7 @@
   font-size: var(--text-sm);
   line-height: 1.35;
   color: var(--color-text);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 18px 36px -30px rgba(0, 0, 0, 0.32);
+  box-shadow: none;
 }
 
 .logs-output ::selection {
@@ -187,32 +187,45 @@
 }
 
 .log-line:nth-child(odd) {
-  background: rgba(0, 0, 0, 0.03);
+  background: color-mix(in srgb, var(--surface-1) 80%, transparent);
 }
 
 .log-line--error {
-  color: #1d232a;
-  border-left-color: rgba(29, 35, 42, 0.6);
+  color: var(--color-danger);
+  border-left-color: color-mix(in srgb, var(--color-danger) 72%, transparent);
 }
 
 .log-line--warn {
-  color: #3a4045;
-  border-left-color: rgba(29, 35, 42, 0.45);
+  color: var(--color-warning);
+  border-left-color: color-mix(in srgb, var(--color-warning) 68%, transparent);
 }
 
 .log-line--info {
-  color: #3a4045;
-  border-left-color: rgba(29, 35, 42, 0.45);
+  color: var(--color-text);
+  border-left-color: color-mix(in srgb, var(--color-text) 52%, transparent);
 }
 
 .log-line--debug {
-  color: #6b7076;
-  border-left-color: rgba(29, 35, 42, 0.35);
+  color: var(--color-subtle);
+  border-left-color: color-mix(in srgb, var(--color-subtle) 48%, transparent);
 }
 
 .log-line--trace {
-  color: #8a9097;
-  border-left-color: rgba(29, 35, 42, 0.3);
+  color: var(--color-muted);
+  border-left-color: color-mix(in srgb, var(--color-muted) 44%, transparent);
+}
+
+:root[data-theme='dark'] .logs-output {
+  background: color-mix(in srgb, var(--surface-0) 86%, black 14%);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme='dark'] .logs-output .log-mark {
+  background: rgba(251, 191, 36, 0.28);
+}
+
+:root[data-theme='dark'] .log-line:nth-child(odd) {
+  background: rgba(246, 246, 246, 0.04);
 }
 
 .content-divider-row {
