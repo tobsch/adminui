@@ -41,6 +41,7 @@ import { useGlobalAlert } from '../components/GlobalAlert';
 import { useConfirm } from '../components/ConfirmDialog';
 import InlineState from '../components/InlineState';
 import Row from '../components/Row';
+import { emitAuthReset } from '../services/http';
 import { discoverSendspinSources, type SendspinClient } from '../services/transportsApi';
 import type { RootConfig } from '../types/config';
 import ContentHero from './content/ContentHero';
@@ -292,7 +293,13 @@ function formatLineInState(state?: string | null): string | null {
 
 async function fetchLineInBridgeStatus(inputId: string): Promise<LineInBridgeStatus | null> {
   try {
-    const res = await fetch(`${API_BASE}/linein/${encodeURIComponent(inputId)}/bridge-status`);
+    const res = await fetch(`${API_BASE}/linein/${encodeURIComponent(inputId)}/bridge-status`, {
+      credentials: 'include',
+    });
+    if (res.status === 401) {
+      emitAuthReset();
+      return null;
+    }
     if (!res.ok) {
       return null;
     }
@@ -303,7 +310,11 @@ async function fetchLineInBridgeStatus(inputId: string): Promise<LineInBridgeSta
 }
 
 async function fetchLineInBridges(signal?: AbortSignal): Promise<LineInBridgeSummary[]> {
-  const res = await fetch(`${API_BASE}/linein/bridges`, { signal });
+  const res = await fetch(`${API_BASE}/linein/bridges`, { signal, credentials: 'include' });
+  if (res.status === 401) {
+    emitAuthReset();
+    throw new Error('Authentication required.');
+  }
   if (!res.ok) {
     throw new Error('Failed to load line-in bridges.');
   }

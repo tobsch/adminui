@@ -17,9 +17,11 @@ interface TabsProps {
   active: TabKey;
   tabs: readonly TabKey[];
   onChange(tab: TabKey): void;
+  onSignOut?(): void;
+  currentUserName?: string;
 }
 
-export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element {
+export default function Tabs({ active, tabs, onChange, onSignOut, currentUserName }: TabsProps): JSX.Element {
   const [apiHost, setApiHost] = React.useState('');
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [hostHistory, setHostHistory] = React.useState<string[]>([]);
@@ -102,7 +104,8 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
     return undefined;
   }, [theme]);
 
-  const accountDetail = apiHost || hostHistory[0] || 'Default';
+  const accountDetail = apiHost || hostHistory[0] || 'No AudioServer';
+  const displayUser = currentUserName?.trim() || 'Admin';
   const menuHosts = apiHost ? [apiHost, ...hostHistory.filter((host) => host !== apiHost)] : hostHistory;
   const themeLabel =
     theme === 'system' ? `System (${systemTheme === 'dark' ? 'Dark' : 'Light'})` : theme === 'dark' ? 'Dark' : 'Light';
@@ -178,7 +181,7 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
             <i className="ar-icon--size-x24 icon-user-circle-single" aria-hidden="true" />
           </span>
           <div className="tabs-account__meta">
-            <span className="tabs-account__name">Admin</span>
+            <span className="tabs-account__name">{displayUser}</span>
             <span className="tabs-account__role">{accountDetail}</span>
           </div>
         </button>
@@ -255,6 +258,7 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
                       }
                       setApiBase(null);
                       setMenuOpen(false);
+                      window.dispatchEvent(new Event('lox:auth-reset'));
                       window.dispatchEvent(new Event('lox:open-api-wizard'));
                     }}
                     aria-label={`Remove ${host}`}
@@ -302,6 +306,22 @@ export default function Tabs({ active, tabs, onChange }: TabsProps): JSX.Element
 	                <span className="tabs-account__menu-state">{themeLabel}</span>
 	              </span>
 	            </button>
+              {onSignOut ? (
+                <>
+                  <div className="tabs-account__menu-sep" role="separator" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className="tabs-account__menu-item tabs-account__menu-item--danger"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onSignOut();
+                    }}
+                    role="menuitem"
+                  >
+                    <span className="tabs-account__menu-host">Sign out</span>
+                  </button>
+                </>
+              ) : null}
 	          </div>
 	        )}
       </div>

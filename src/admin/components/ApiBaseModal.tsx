@@ -40,12 +40,14 @@ export default function ApiBaseModal({
   return (
     <Modal
       open={open}
-      onClose={() => onContinue()}
+      onClose={() => {
+        if (!needsConnection) onContinue();
+      }}
       backdropClassName="api-modal-backdrop"
       dialogClassName="api-modal"
       ariaLabelledBy="api-modal-title"
       closeOnBackdrop={!needsConnection}
-      closeOnEscape
+      closeOnEscape={!needsConnection}
       bodyClasses={['modal-open', 'modal-open--wizard']}
       initialFocusRef={needsConnection ? inputRef : primaryRef}
     >
@@ -64,12 +66,14 @@ export default function ApiBaseModal({
             </p>
           ) : null}
         </div>
-        <button type="button" className="api-modal__close" onClick={onContinue} aria-label="Close wizard">
-          ×
-        </button>
+        {!needsConnection ? (
+          <button type="button" className="api-modal__close" onClick={onContinue} aria-label="Close wizard">
+            ×
+          </button>
+        ) : null}
       </div>
       {needsConnection ? (
-        <>
+        <div className="api-modal__connect">
           <div className="api-modal__body">
             <label htmlFor="api-base-input">AudioServer IP/host</label>
             <input
@@ -85,11 +89,8 @@ export default function ApiBaseModal({
             <button type="button" className="primary" onClick={onSubmit} disabled={saving}>
               {saving ? 'Checking…' : 'Connect'}
             </button>
-            <button type="button" className="secondary" onClick={onContinue} disabled={saving}>
-              Skip for now
-            </button>
           </div>
-        </>
+        </div>
       ) : isAwaitingPairing ? (
         <div className="api-modal__pairing-layout">
           <div className="api-modal__waiting">

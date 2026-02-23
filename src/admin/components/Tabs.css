@@ -534,6 +534,16 @@
   text-underline-offset: 4px;
 }
 
+.tabs-account__menu-item--danger {
+  color: #d45555;
+  font-weight: 600;
+}
+
+.tabs-account__menu-item--danger:hover {
+  background: rgba(212, 85, 85, 0.12);
+  color: #ff7a7a;
+}
+
 .tabs-account__menu-left {
   display: inline-flex;
   align-items: center;

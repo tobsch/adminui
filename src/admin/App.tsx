@@ -1,16 +1,18 @@
 import React from 'react';
 import Hero from './components/Hero';
 import Tabs from './components/Tabs';
-import SectionCard from './components/SectionCard';
 import SetupView from './features/SetupView';
 import ContentView from './features/ContentView';
 import ZonesView from './features/ZonesView';
 import AudioView from './features/AudioView';
 import LogsView from './features/LogsView';
+import LoginView from './features/LoginView';
 import { GlobalAlertProvider } from './components/GlobalAlert';
 import ApiBaseModal from './components/ApiBaseModal';
 import { ConfirmProvider } from './components/ConfirmDialog';
 import { addApiHost, buildApiBase, DEFAULT_API_BASE, formatApiBaseForInput, setApiBase } from './config/apiConfig';
+import { fetchAdminSession, getLastAdminUsername, loginAdmin, logoutAdmin } from './services/auth';
+import type { AdminSession } from './services/auth';
 import { fetchStatus } from './services/statusApi';
 import type { StatusResponse } from './types/api';
 
@@ -19,6 +21,17 @@ type TabKey = (typeof TAB_ORDER)[number];
 const TAB_STORAGE_KEY = 'lox.admin.activeTab';
 
 export function App(): JSX.Element {
+  const getCurrentApiHost = React.useCallback((): string => {
+    if (typeof window === 'undefined') return '';
+    const stored = window.localStorage.getItem('lox.admin.apiBase') ?? '';
+    return formatApiBaseForInput(stored).trim();
+  }, []);
+  const [currentApiHost, setCurrentApiHost] = React.useState(() => getCurrentApiHost());
+  const [session, setSession] = React.useState<AdminSession | null>(null);
+  const [authChecking, setAuthChecking] = React.useState(false);
+  const [authSubmitting, setAuthSubmitting] = React.useState(false);
+  const [authError, setAuthError] = React.useState<string | null>(null);
+  const [authNotice, setAuthNotice] = React.useState<string | null>(null);
   const [tab, setTab] = React.useState<TabKey>(() => {
     if (typeof window === 'undefined') {
       return 'setup';
@@ -36,6 +49,9 @@ export function App(): JSX.Element {
   const [apiSaving, setApiSaving] = React.useState(false);
   const [apiStatus, setApiStatus] = React.useState<StatusResponse | null>(null);
   const [headerScrolled, setHeaderScrolled] = React.useState(false);
+  const [forceLogin, setForceLogin] = React.useState(false);
+  const isAuthenticated = Boolean(session);
+  const requiresLogin = forceLogin || apiStatus?.paired === true;
 
   const checkApiStatus = React.useCallback(async (): Promise<StatusResponse | null> => {
     const controller = new AbortController();
@@ -43,6 +59,9 @@ export function App(): JSX.Element {
     try {
       const status = await fetchStatus(controller.signal);
       setApiStatus(status);
+      if (status.paired === false) {
+        setForceLogin(false);
+      }
       return status;
     } catch {
       setApiStatus(null);
@@ -113,6 +132,39 @@ export function App(): JSX.Element {
   }, [tab]);
 
   React.useEffect(() => {
+    setSession(null);
+    setAuthError(null);
+    setAuthNotice(null);
+    setAuthChecking(false);
+    setForceLogin(false);
+  }, [currentApiHost]);
+
+  React.useEffect(() => {
+    if (!requiresLogin) {
+      setAuthChecking(false);
+      return;
+    }
+    let cancelled = false;
+    setAuthChecking(true);
+    fetchAdminSession()
+      .then((next) => {
+        if (cancelled) return;
+        setSession(next);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSession(null);
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setAuthChecking(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [requiresLogin, currentApiHost]);
+
+  React.useEffect(() => {
     if (typeof window === 'undefined') return;
     const onScroll = () => setHeaderScrolled(window.scrollY > 8);
     onScroll();
@@ -143,9 +195,21 @@ export function App(): JSX.Element {
       setApiError(null);
       setApiModalOpen(true);
     };
+    const resetAuth = () => {
+      logoutAdmin().catch(() => undefined);
+      setSession(null);
+      setAuthError(null);
+      setAuthNotice('Reauthentication required after server restart.');
+      setForceLogin(true);
+      setCurrentApiHost(getCurrentApiHost());
+    };
     window.addEventListener('lox:open-api-wizard', handler);
-    return () => window.removeEventListener('lox:open-api-wizard', handler);
-  }, []);
+    window.addEventListener('lox:auth-reset', resetAuth);
+    return () => {
+      window.removeEventListener('lox:open-api-wizard', handler);
+      window.removeEventListener('lox:auth-reset', resetAuth);
+    };
+  }, [getCurrentApiHost]);
 
   const handleTabChange = React.useCallback(
     (next: TabKey) => {
@@ -163,12 +227,57 @@ export function App(): JSX.Element {
   if (tab === 'audio') content = <AudioView />;
   if (tab === 'logs') content = <LogsView />;
 
+  if (requiresLogin && !isAuthenticated) {
+    return (
+      <>
+        <LoginView
+          initialUsername={getLastAdminUsername()}
+          submitting={authSubmitting || authChecking}
+          notice={authNotice}
+          error={authError}
+          onSubmit={async ({ username, password }) => {
+            setAuthError(null);
+            setAuthSubmitting(true);
+            try {
+              const nextSession = await loginAdmin(username, password);
+              setSession(nextSession);
+              setAuthNotice(null);
+              setForceLogin(false);
+            } catch (err) {
+              setAuthError(err instanceof Error ? err.message : 'Unable to sign in. Try again.');
+            } finally {
+              setAuthSubmitting(false);
+            }
+          }}
+        />
+        <div className="app-version">Admin UI v{__APP_VERSION__}</div>
+      </>
+    );
+  }
+
   return (
     <GlobalAlertProvider>
       <ConfirmProvider>
         <header className={`hero${headerScrolled ? ' is-scrolled' : ''}`}>
           <Hero />
-          <Tabs active={tab} tabs={TAB_ORDER} onChange={handleTabChange} />
+          <Tabs
+            active={tab}
+            tabs={TAB_ORDER}
+            onChange={handleTabChange}
+            currentUserName={session?.username}
+            onSignOut={
+              isAuthenticated
+                ? () => {
+                    logoutAdmin().catch(() => undefined);
+                    setSession(null);
+                    setAuthError(null);
+                    setAuthNotice(null);
+                    setForceLogin(false);
+                    setApiModalOpen(false);
+                  }
+                : undefined
+            }
+          />
         </header>
 
         <main id="app">
@@ -197,6 +306,7 @@ export function App(): JSX.Element {
             }
             setApiSaving(true);
             setApiBase(next);
+            setCurrentApiHost(formatApiBaseForInput(next));
             const status = await checkApiStatus();
             if (!status) {
               setApiError('Unable to reach AudioServer at that address.');
@@ -208,6 +318,11 @@ export function App(): JSX.Element {
               if (host) {
                 addApiHost(host);
               }
+              logoutAdmin().catch(() => undefined);
+              setSession(null);
+              setAuthError(null);
+              setAuthNotice(null);
+              setForceLogin(false);
               setApiModalOpen(false);
               setApiError(null);
               window.location.reload();

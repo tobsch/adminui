@@ -21,8 +21,20 @@
   background-repeat: no-repeat;
   background-size: cover;
   background-position: center;
-  filter: grayscale(100%) saturate(0.08) contrast(1.1) brightness(0.6);
-  opacity: 0.4;
+  filter: grayscale(100%) saturate(0.08) contrast(1.08) brightness(0.62);
+  opacity: 0.5;
+  z-index: 0;
+}
+
+.api-modal-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(15, 23, 42, 0.55), rgba(15, 23, 42, 0.7)),
+    radial-gradient(circle, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: auto, 120px 120px;
+  opacity: 1;
   z-index: 0;
 }
 
@@ -59,6 +71,7 @@
   gap: 1rem;
   max-height: calc(100vh - 2.8rem);
   overflow: auto;
+  animation: api-modal-rise 420ms ease-out;
 }
 
 .api-modal__header h3 {
@@ -77,12 +90,12 @@
 .api-modal__close {
   border: 1px solid var(--border);
   background: var(--surface-1);
-  font-size: 1.1rem;
+  font-size: 1rem;
   cursor: pointer;
   color: var(--color-text);
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -121,6 +134,16 @@
   gap: 0.45rem;
 }
 
+.api-modal__connect {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 0.9rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+}
+
 .api-modal__body label {
   font-size: 0.78rem;
   letter-spacing: 0.08em;
@@ -129,12 +152,14 @@
 }
 
 .api-modal__body input {
+  width: 100%;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
+  min-height: 44px;
   padding: 0.65rem 0.8rem;
   font-size: 0.95rem;
   font-family: var(--font-sans);
-  background: var(--surface-1);
+  background: var(--surface-0);
   color: var(--color-text);
 }
 
@@ -147,6 +172,11 @@
 :root[data-theme='dark'] .api-modal {
   border-color: var(--border-strong);
   background: var(--surface-0);
+}
+
+:root[data-theme='dark'] .api-modal__connect {
+  border-color: var(--border);
+  background: var(--surface-1);
 }
 
 :root[data-theme='dark'] .api-modal__eyebrow,
@@ -169,6 +199,12 @@
   display: flex;
   justify-content: flex-end;
   gap: 0.6rem;
+}
+
+.api-modal__actions button.primary,
+.api-modal__actions button.secondary {
+  min-height: 46px;
+  border-radius: 11px;
 }
 
 .api-modal__actions--paired {
@@ -337,6 +373,17 @@
   margin-top: 0.2rem;
   font-size: 0.72rem;
   color: var(--color-muted);
+}
+
+@keyframes api-modal-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 @keyframes pulse-wait {
