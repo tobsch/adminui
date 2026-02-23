@@ -13,6 +13,7 @@ import {
   updateGroupsConfig,
 } from '../services/setupApi';
 import { updateInputsConfig } from '../services/contentApi';
+import { uploadEventSound } from '../services/eventSoundsApi';
 import { usePolling } from '../hooks/usePolling';
 import { useGlobalAlert } from '../components/GlobalAlert';
 import { useConfirm } from '../components/ConfirmDialog';
@@ -42,6 +43,16 @@ const SETUP_TABS: Array<{ key: SetupTabKey; label: string }> = [
   { key: 'system', label: 'Alert engine' },
   { key: 'updates', label: 'Updates' },
 ];
+
+async function fileToBase64(file: File): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  let binary = '';
+  const bytes = new Uint8Array(buffer);
+  bytes.forEach((byte) => {
+    binary += String.fromCharCode(byte);
+  });
+  return window.btoa(binary);
+}
 
 export default function SetupView(): JSX.Element {
   const [data, setData] = React.useState<SetupConfig | null>(null);
@@ -76,6 +87,9 @@ export default function SetupView(): JSX.Element {
   const [alertsPreDelayInput, setAlertsPreDelayInput] = React.useState('');
   const [alertsPreDelayDirty, setAlertsPreDelayDirty] = React.useState(false);
   const [alertsPreDelaySaving, setAlertsPreDelaySaving] = React.useState(false);
+  const [eventSoundUploading, setEventSoundUploading] = React.useState(false);
+  const [eventSoundFilename, setEventSoundFilename] = React.useState('');
+  const eventSoundInputRef = React.useRef<HTMLInputElement | null>(null);
   const { push: pushAlert } = useGlobalAlert();
   const { confirm } = useConfirm();
 
@@ -573,6 +587,32 @@ export default function SetupView(): JSX.Element {
     const url = new URL(window.location.href);
     url.searchParams.set('r', String(Date.now()));
     window.location.href = url.toString();
+  }
+
+  async function handleEventSoundFileUpload(file: File | null): Promise<void> {
+    if (!file || eventSoundUploading) {
+      return;
+    }
+    setEventSoundFilename(file.name);
+    setEventSoundUploading(true);
+    try {
+      const base64 = await fileToBase64(file);
+      await uploadEventSound(file.name, base64);
+      setEventSoundFilename('');
+      pushAlert({
+        tone: 'success',
+        title: 'Upload complete',
+        message: `Event sound uploaded to Event_Sounds/${file.name}.`,
+      });
+    } catch (err) {
+      pushAlert({
+        tone: 'error',
+        title: 'Upload failed',
+        message: err instanceof Error ? err.message : 'Failed to upload event sound',
+      });
+    } finally {
+      setEventSoundUploading(false);
+    }
   }
 
   const updatesCard = (
@@ -1146,7 +1186,7 @@ export default function SetupView(): JSX.Element {
                   </div>
                 </header>
                 <div className="setup-system-grid">
-                  <div className="setup-system-panel card card--pad-sm">
+                  <div className="setup-system-panel setup-system-panel--compact card card--pad-sm">
                     <div className="setup-system-header">
                       <h4>Text-to-speech</h4>
                       <p>Select the provider used for spoken alerts and announcements.</p>
@@ -1161,7 +1201,7 @@ export default function SetupView(): JSX.Element {
                       TTS is automatically available for all zones; no extra setup is required.
                     </p>
                   </div>
-                  <div className="setup-system-panel card card--pad-sm">
+                  <div className="setup-system-panel setup-system-panel--compact card card--pad-sm">
                     <div className="setup-system-header">
                       <h4>Alert settings</h4>
                       <p>Timing and playback behaviour for built-in alerts.</p>
@@ -1219,6 +1259,47 @@ export default function SetupView(): JSX.Element {
                       >
                         {alertsPreDelaySaving ? 'Saving…' : 'Save'}
                       </button>
+                    </div>
+                  </div>
+                  <div className="setup-system-panel setup-system-panel--event-sounds card card--pad-sm">
+                    <div className="setup-system-header">
+                      <h4>Event_Sounds upload</h4>
+                      <p>Upload custom audio files used by the playeventfile command.</p>
+                    </div>
+                    <div className="setup-form">
+                      <div className="form-control">
+                        <label htmlFor="setup-event-sound-upload">Audio file</label>
+                        <input
+                          id="setup-event-sound-upload"
+                          ref={eventSoundInputRef}
+                          type="file"
+                          accept=".mp3,.wav,.ogg,.m4a,.aac,.flac,audio/*"
+                          disabled={eventSoundUploading}
+                          className="setup-event-upload__input"
+                          onChange={(event) => {
+                            const file = event.target.files?.[0] ?? null;
+                            void handleEventSoundFileUpload(file);
+                            event.target.value = '';
+                          }}
+                        />
+                        <div className="setup-event-upload">
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={eventSoundUploading}
+                            onClick={() => eventSoundInputRef.current?.click()}
+                          >
+                            {eventSoundUploading ? 'Uploading…' : 'Choose file'}
+                          </button>
+                          <span className="setup-event-upload__filename">
+                            {eventSoundFilename || 'No file selected'}
+                          </span>
+                        </div>
+                        <p className="setup-card__hint">
+                          Stored in <code>public/alerts/Event_Sounds</code> and playable via
+                          <code> audio/grouped/playeventfile/&lt;zone~vol&gt;/Event_Sounds/&lt;file&gt; </code>.
+                        </p>
+                      </div>
                     </div>
                   </div>
                   <div className="setup-system-panel setup-system-panel--wide card card--pad-sm">

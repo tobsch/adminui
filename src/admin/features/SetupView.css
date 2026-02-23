@@ -224,13 +224,21 @@
 
 .setup-system-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(260px, 0.9fr) minmax(300px, 1fr) minmax(420px, 1.5fr);
   gap: 1.2rem;
 }
 
 .setup-system-panel {
   /* Base visuals come from `.card`. */
   gap: 0.8rem;
+}
+
+.setup-system-panel--compact {
+  gap: 0.65rem;
+}
+
+.setup-system-panel--event-sounds {
+  min-width: 0;
 }
 
 .setup-system-panel--wide {
@@ -269,6 +277,33 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
+}
+
+.setup-event-upload__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.setup-event-upload {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 2.5rem;
+}
+
+.setup-event-upload__filename {
+  font-size: 0.95rem;
+  color: var(--color-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .setup-card__hint {
@@ -382,6 +417,12 @@
 }
 
  
+
+@media (max-width: 1200px) {
+  .setup-system-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 
 @media (max-width: 960px) {
   .setup-config-grid {
