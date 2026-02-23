@@ -561,7 +561,7 @@ export default function ZonesView(): JSX.Element {
       pushAlert({
         tone: 'error',
         title: 'Update failed',
-        message: `Failed to update power manager: ${String(err)}`,
+        message: `Failed to update power management: ${String(err)}`,
       });
       return false;
     } finally {
@@ -766,11 +766,11 @@ export default function ZonesView(): JSX.Element {
                                 }`}
                               >
                                 <div className="zone-input-switch__row">
-                                    <span className="zone-input-switch__label">{badge.label}</span>
-                                    {badge.type ? (
-                                      <label className="zone-switch zone-switch--compact">
-                                        <input
-                                          type="checkbox"
+                                  <span className="zone-input-switch__label">{badge.label}</span>
+                                  {badge.type ? (
+                                    <label className="zone-switch zone-switch--compact">
+                                      <input
+                                        type="checkbox"
                                         checked={badge.enabled}
                                         disabled={saving || badge.disabled}
                                         onChange={() => handleTileInputToggle(zone, badge)}
@@ -833,7 +833,7 @@ export default function ZonesView(): JSX.Element {
                         </div>
                         <div className="zone-section zone-section--power">
                           <div className="zone-section-head">
-                            <p className="zone-section-label">Power manager</p>
+                            <p className="zone-section-label">Power management</p>
                             <span
                               className={`chip chip--sm chip--static ${
                                 powerSummary === 'Disabled' ? '' : 'is-active'
@@ -1151,7 +1151,7 @@ export default function ZonesView(): JSX.Element {
                       </p>
                       <p className="zone-output-modal__zone-id">#{activeZoneInfo.zone.id}</p>
                     </div>
-                    <p className="zone-output-modal__meta">Power manager</p>
+                    <p className="zone-output-modal__meta">Power management</p>
                   </div>
                 </div>
                 <div className="zone-detail-stack">
