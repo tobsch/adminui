@@ -451,11 +451,13 @@
 
 .setup-update-table {
   display: grid;
-  gap: 0.4rem;
+  gap: 0.5rem;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-lg);
-  background: rgba(29, 35, 42, 0.03);
-  padding: 0.4rem 0.6rem;
+  background: rgba(29, 35, 42, 0.025);
+  padding: 0.5rem 0.65rem;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 .setup-update-table--compact {
@@ -480,7 +482,8 @@
 
 .setup-updates-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 0.82fr) minmax(0, 1.36fr);
+  align-items: start;
   gap: 0.75rem;
 }
 
@@ -609,18 +612,20 @@
 
 .setup-update-row {
   display: grid;
-  grid-template-columns: 1.3fr 0.9fr 0.9fr 0.7fr;
-  gap: 0.6rem;
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.72fr);
+  gap: 0.75rem;
   align-items: center;
-  padding: 0.45rem 0.4rem;
-  border-radius: 8px;
+  padding: 0.56rem 0.62rem;
+  border-radius: 10px;
 }
 
 .setup-update-row--header {
   font-size: var(--text-xs);
-  letter-spacing: 0.08em;
+  letter-spacing: 0.075em;
   text-transform: uppercase;
   color: var(--color-muted);
+  padding-top: 0.2rem;
+  padding-bottom: 0.2rem;
 }
 
 .setup-update-row:not(.setup-update-row--header) {
@@ -634,6 +639,14 @@
   color: var(--color-text);
 }
 
+.setup-update-row span:last-child {
+  justify-self: end;
+}
+
+.setup-update-row > span {
+  min-width: 0;
+}
+
 .setup-update-cell {
   display: flex;
   flex-direction: column;
@@ -642,6 +655,9 @@
 
 .setup-update-name {
   font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .setup-update-button {
@@ -649,9 +665,11 @@
   background: var(--color-brand);
   color: var(--color-on-brand);
   border-radius: 999px;
-  padding: 0.35rem 0.9rem;
+  padding: 0.3rem 0.82rem;
   font-size: 0.78rem;
   font-weight: 600;
+  width: 100%;
+  max-width: 92px;
   cursor: pointer;
   transition: background 0.16s ease, border-color 0.16s ease;
 }
@@ -678,6 +696,8 @@
 .setup-update-desc {
   font-size: 0.78rem;
   color: var(--color-subtle);
+  line-height: 1.3;
+  max-width: 44ch;
 }
 
 .setup-update-value {
@@ -696,8 +716,10 @@
   text-decoration: none;
   font-weight: 600;
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 0.4rem;
   align-items: center;
+  max-width: 100%;
 }
 
 .setup-update-link--muted {
@@ -731,15 +753,60 @@
 }
 
 .setup-update-flag {
-  font-size: 0.6rem;
+  font-size: 0.58rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  padding: 0.1rem 0.4rem;
+  padding: 0.08rem 0.36rem;
   border-radius: 999px;
   background: rgba(240, 178, 74, 0.2);
   border: 1px solid rgba(240, 178, 74, 0.45);
   color: #8a5b00;
+}
+
+@media (max-width: 980px) {
+  .setup-update-row {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.72fr);
+    gap: 0.55rem;
+    padding: 0.5rem;
+  }
+}
+
+@media (max-width: 760px) {
+  .setup-update-table {
+    padding: 0.45rem;
+  }
+
+  .setup-update-row {
+    grid-template-columns: 1.3fr 1fr;
+    grid-template-areas:
+      "name latest"
+      "installed action";
+    align-items: start;
+    gap: 0.42rem 0.75rem;
+  }
+
+  .setup-update-row--header {
+    display: none;
+  }
+
+  .setup-update-row > span:nth-child(1) {
+    grid-area: name;
+  }
+
+  .setup-update-row > span:nth-child(2) {
+    grid-area: installed;
+  }
+
+  .setup-update-row > span:nth-child(3) {
+    grid-area: latest;
+    justify-self: end;
+    text-align: right;
+  }
+
+  .setup-update-row > span:nth-child(4) {
+    grid-area: action;
+  }
 }
 
 .setup-toggle__label {

@@ -10,6 +10,7 @@ import {
   updateAudioServerAlertPreDelayMs,
   updateAudioServerIp,
   updateAudioServerMacId,
+  updateComponentPackage,
   updateGroupsConfig,
 } from '../services/setupApi';
 import { updateInputsConfig } from '../services/contentApi';
@@ -83,6 +84,7 @@ export default function SetupView(): JSX.Element {
   const [adminUiUpdating, setAdminUiUpdating] = React.useState(false);
   const [adminUiUpdatedAt, setAdminUiUpdatedAt] = React.useState<string | null>(null);
   const [adminUiUpdateRelease, setAdminUiUpdateRelease] = React.useState<string | null>(null);
+  const [componentUpdatingByName, setComponentUpdatingByName] = React.useState<Record<string, boolean>>({});
   const [setupTab, setSetupTab] = React.useState<SetupTabKey>('config');
   const [alertsPreDelayInput, setAlertsPreDelayInput] = React.useState('');
   const [alertsPreDelayDirty, setAlertsPreDelayDirty] = React.useState(false);
@@ -589,6 +591,38 @@ export default function SetupView(): JSX.Element {
     window.location.href = url.toString();
   }
 
+  async function handleComponentUpdate(name: string, latest: string | null): Promise<void> {
+    if (!latest || componentUpdatingByName[name]) return;
+
+    const ok = await confirm({
+      title: 'Update component?',
+      message: `Update ${name} to v${latest}? This runs npm install on the AudioServer.`,
+      confirmLabel: 'Update',
+      cancelLabel: 'Cancel',
+    });
+    if (!ok) return;
+
+    setComponentUpdatingByName((prev) => ({ ...prev, [name]: true }));
+    try {
+      const result = await updateComponentPackage(name, latest);
+      await pollStatus();
+      setComponentLatest((prev) => ({ ...prev, [name]: result.installed ?? latest }));
+      pushAlert({
+        tone: 'success',
+        title: 'Component updated',
+        message: `${name} is now ${result.installed ? `v${result.installed}` : 'updated'}. Restart services if needed.`,
+      });
+    } catch (err) {
+      pushAlert({
+        tone: 'error',
+        title: 'Component update failed',
+        message: err instanceof Error ? err.message : `Failed to update ${name}`,
+      });
+    } finally {
+      setComponentUpdatingByName((prev) => ({ ...prev, [name]: false }));
+    }
+  }
+
   async function handleEventSoundFileUpload(file: File | null): Promise<void> {
     if (!file || eventSoundUploading) {
       return;
@@ -848,13 +882,16 @@ export default function SetupView(): JSX.Element {
                     {row.isOutdated ? (
                       <button
                         type="button"
-                        className="setup-update-button setup-update-button--disabled"
-                        disabled
-                        title={isContainerized
-                          ? 'Pull the latest Docker image to upgrade.'
-                          : 'Pull latest code and restart to upgrade.'}
+                        className="setup-update-button"
+                        disabled={Boolean(componentUpdatingByName[row.name])}
+                        onClick={() => void handleComponentUpdate(row.name, row.latest)}
+                        title={
+                          row.latest
+                            ? `Update ${row.name} to v${row.latest}`
+                            : 'Run check for updates to fetch latest package version.'
+                        }
                       >
-                        Update
+                        {componentUpdatingByName[row.name] ? 'Updating…' : 'Update'}
                       </button>
                     ) : (
                       '—'

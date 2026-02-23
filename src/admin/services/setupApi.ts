@@ -84,3 +84,22 @@ export async function updateAdminUi(release?: string): Promise<AdminUiUpdateResp
     errorMessage: 'Failed to update Admin UI',
   });
 }
+
+type ComponentUpdateResponse = {
+  ok: boolean;
+  name: string;
+  requestedVersion: string | null;
+  installed: string | null;
+  declared: string | null;
+  updatedAt?: string;
+  error?: string;
+};
+
+export async function updateComponentPackage(name: string, version?: string): Promise<ComponentUpdateResponse> {
+  return requestJson(`${API_BASE}/components/update`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, version }),
+    errorMessage: 'Failed to update component',
+  });
+}
