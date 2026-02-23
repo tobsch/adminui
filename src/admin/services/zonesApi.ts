@@ -1,12 +1,18 @@
 import { API_BASE } from '../config/apiConfig';
 import { requestJson, requestOk } from './http';
-import type { ZoneInputConfig, ZoneTransportConfig, ZoneStateConfig } from '@/domain/config/types';
+import type {
+  ZoneInputConfig,
+  ZonePowerManagerConfig,
+  ZoneTransportConfig,
+  ZoneStateConfig,
+} from '@/domain/config/types';
 
 export type ZoneUpdatePayload = {
   id: number;
   inputs?: ZoneInputConfig;
   transports?: ZoneTransportConfig[];
   state?: ZoneStateConfig;
+  powerManager?: ZonePowerManagerConfig | null;
 };
 
 export type ZonePlaybackState = {
