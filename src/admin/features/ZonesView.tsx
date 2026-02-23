@@ -1077,20 +1077,11 @@ export default function ZonesView(): JSX.Element {
             initialFocusRef={modalCloseRef}
           >
             <div className="zones-modal__body">
-              <section className="zone-detail-block">
+              <section className="zone-detail-block zone-detail-block--flat">
                 <div className="zone-detail-row">
                   <p className="zone-section-title" id="zone-spotify-modal-title">
                     Spotify Connect routing
                   </p>
-                  <button
-                    ref={modalCloseRef}
-                    type="button"
-                    className="zones-modal-close"
-                    onClick={closeZoneModal}
-                    aria-label="Close Spotify settings"
-                  >
-                    ×
-                  </button>
                 </div>
                 <div className="zone-detail-stack">
                   <div className="zone-detail-explainer">
@@ -1125,6 +1116,20 @@ export default function ZonesView(): JSX.Element {
                   onDiscover={() => handleSpotifyDiscovery(activeZoneInfo.zone.id)}
                   onApply={(device) => handleSpotifyDeviceApply(activeZoneInfo.zone, device)}
                 />
+                <div className="zone-output-modal__footer">
+                  <button
+                    ref={modalCloseRef}
+                    type="button"
+                    className="secondary"
+                    onClick={closeZoneModal}
+                    disabled={saving}
+                  >
+                    Cancel
+                  </button>
+                  <button type="button" className="primary" onClick={closeZoneModal} disabled={saving}>
+                    Save
+                  </button>
+                </div>
               </section>
             </div>
           </Modal>
@@ -2808,7 +2813,7 @@ function ZoneSpotifyOffloadSection({
         <>
           {discovery?.error && <p className="zone-spotify-error">{discovery.error}</p>}
           {discovery?.devices && discovery.devices.length > 0 && (
-            <div className="zone-device-list">
+            <div className="zone-device-list zone-device-list--spotify">
               {discovery.devices.map((device) => {
                 const isSelected = device.deviceId === selectedDeviceId;
                 const meta = device.accountLabel
