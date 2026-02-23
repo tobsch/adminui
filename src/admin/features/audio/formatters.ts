@@ -43,6 +43,7 @@ export function formatBackend(backend: string | null | undefined): string {
 
 export function formatTech(tech: ZonePlaybackState['tech']): FormatTechParts | null {
   if (!tech) return null;
+  const round1 = (value: number): number => Math.round(value * 10) / 10;
   const inputParts: string[] = [];
   const outputParts: string[] = [];
   const notes: string[] = [];
@@ -141,7 +142,8 @@ export function formatTech(tech: ZonePlaybackState['tech']): FormatTechParts | n
   const totalBps =
     tech.streamStats?.reduce((sum, stat) => (Number.isFinite(stat.bps ?? NaN) ? sum + (stat.bps ?? 0) : sum), 0) ??
     0;
-  const streamTotal = formatBitrate(totalBps);
+  const streamTotalRaw = formatBitrate(totalBps);
+  const streamTotal = streamTotalRaw && streamTotalRaw !== throughput ? streamTotalRaw : undefined;
   const streamDetails =
     tech.streamStats
       ?.map((stat) => {
@@ -153,8 +155,11 @@ export function formatTech(tech: ZonePlaybackState['tech']): FormatTechParts | n
         const subCount = typeof stat.subscribers === 'number' ? stat.subscribers : 1;
         const subs = ` • ${subCount} sub${subCount === 1 ? '' : 's'}`;
         const total = formatBytes(stat.totalBytes);
-        const age = formatAgeMs(stat.lastUpdated);
-        const ageLabel = age ? ` • ${age} ago` : '';
+        const rawUpdated = Number.isFinite(stat.lastUpdated ?? NaN) ? Number(stat.lastUpdated) : null;
+        const updatedTs =
+          rawUpdated == null ? null : rawUpdated < 1_000_000_000_000 ? rawUpdated * 1000 : rawUpdated;
+        const age = updatedTs != null ? formatAgeMs(updatedTs) : null;
+        const ageLabel = age && updatedTs != null && Date.now() - updatedTs >= 5000 ? ` • ${age} ago` : '';
         const drops = stat.subscriberDrops ? ` • ${stat.subscriberDrops} drops` : '';
         const restarts = stat.restarts ? ` • ${stat.restarts} restarts` : '';
         const lastDropAge = formatAgeMs(stat.lastSubscriberDropAt);
@@ -173,32 +178,35 @@ export function formatTech(tech: ZonePlaybackState['tech']): FormatTechParts | n
   }
   if (tech.output?.httpFallbackSeconds) httpBits.push(`Fallback ${tech.output.httpFallbackSeconds}s`);
   if (tech.backpressure) {
-    const dropInfo = `${tech.backpressure.drops} drops`;
-    const lastBuf =
-      tech.backpressure.lastBytes > 0
-        ? `${Math.round((tech.backpressure.lastBytes / 1024) * 10) / 10} KB buffered`
-        : null;
-    notes.push(`Backpressure ${dropInfo}${lastBuf ? ` (last ${lastBuf})` : ''}`);
+    const hasBackpressureIssue = (tech.backpressure.drops ?? 0) > 0 || (tech.backpressure.recentDrops ?? 0) > 0;
+    if (hasBackpressureIssue) {
+      const dropInfo = `${tech.backpressure.drops} drops`;
+      const lastBuf =
+        tech.backpressure.lastBytes > 0
+          ? `${round1(tech.backpressure.lastBytes / 1024)} KB buffered`
+          : null;
+      notes.push(`Backpressure ${dropInfo}${lastBuf ? ` (last ${lastBuf})` : ''}`);
+    }
   }
-  if (primaryStat?.bufferedBytes) {
-    const kb = Math.round((primaryStat.bufferedBytes / 1024) * 10) / 10;
+  if ((primaryStat?.bufferedBytes ?? 0) >= 512 * 1024) {
+    const kb = round1((primaryStat?.bufferedBytes ?? 0) / 1024);
     notes.push(`Buffer ~${kb} KB`);
   }
   const clientFormat = tech.sendspin
     ? `${tech.sendspin.codec.toUpperCase()} ${formatSampleRate(tech.sendspin.sampleRate) ?? tech.sendspin.sampleRate} • ${tech.sendspin.channels}ch${tech.sendspin.bitDepth ? ` • ${tech.sendspin.bitDepth}-bit` : ''}${
-        tech.sendspin.bufferCapacity ? ` • buffer ${tech.sendspin.bufferCapacity} bytes` : ''
+        tech.sendspin.bufferCapacity ? ` • buffer ${formatBytes(tech.sendspin.bufferCapacity) ?? `${tech.sendspin.bufferCapacity} bytes`}` : ''
       }`
     : undefined;
   let sendspinLead: string | undefined;
   let sendspinBuffer: string | undefined;
   if (tech.sendspin?.leadUs != null) {
-    const leadMs = Math.round((tech.sendspin.leadUs / 1000) * 10) / 10;
+    const leadMs = round1(tech.sendspin.leadUs / 1000);
     const targetMs =
-      tech.sendspin.targetLeadUs != null ? Math.round((tech.sendspin.targetLeadUs / 1000) * 10) / 10 : null;
+      tech.sendspin.targetLeadUs != null ? round1(tech.sendspin.targetLeadUs / 1000) : null;
     const driftMs = targetMs != null ? leadMs - targetMs : leadMs;
-    sendspinLead = targetMs != null ? `${leadMs} ms (target ${targetMs} ms, drift ${driftMs >= 0 ? '+' : ''}${driftMs} ms)` : `${leadMs} ms`;
+    sendspinLead = targetMs != null ? `${leadMs} ms (target ${targetMs} ms, drift ${driftMs >= 0 ? '+' : ''}${round1(driftMs)} ms)` : `${leadMs} ms`;
     if (tech.sendspin.bufferedBytes) {
-      const kb = Math.round((tech.sendspin.bufferedBytes / 1024) * 10) / 10;
+      const kb = round1(tech.sendspin.bufferedBytes / 1024);
       const cap = tech.sendspin.bufferCapacity || tech.sendspin.bufferCapacity === 0 ? tech.sendspin.bufferCapacity : null;
       const util = cap && cap > 0 ? ` • ${(Math.min(100, (tech.sendspin.bufferedBytes / cap) * 100)).toFixed(0)}%` : '';
       sendspinBuffer = `Client buffer ~${kb} KB${util}`;
@@ -213,7 +221,10 @@ export function formatTech(tech: ZonePlaybackState['tech']): FormatTechParts | n
     sendspinLastDrop = `${mins}m ${secs.toString().padStart(2, '0')}s ago`;
   }
   if (tech.backpressure) {
-    sendspinBackpressure = `${tech.backpressure.drops} drops · last ${Math.round((tech.backpressure.lastBytes / 1024) * 10) / 10} KB buffered`;
+    const hasBackpressureIssue = (tech.backpressure.drops ?? 0) > 0 || (tech.backpressure.recentDrops ?? 0) > 0;
+    if (hasBackpressureIssue) {
+      sendspinBackpressure = `${tech.backpressure.drops} drops · last ${round1((tech.backpressure.lastBytes ?? 0) / 1024)} KB buffered`;
+    }
   }
   const engineRestarts =
     tech.streamStats?.reduce((sum, stat) => sum + (stat.restarts ?? 0), 0) ?? 0;
