@@ -2203,7 +2203,8 @@
   gap: 0.35rem;
   padding: 0.45rem 0.6rem;
   border-radius: 8px;
-   border: 1px solid var(--border-soft);  background: #fbfbfc;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-0);
 }
 
 .content-share-meta-list {
@@ -2223,7 +2224,7 @@
   font-size: 0.68rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--color-muted);
+  color: var(--color-subtle);
 }
 
 .content-share-meta-value {
@@ -2233,6 +2234,19 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+:root[data-theme='dark'] .content-share-info {
+  background: color-mix(in srgb, var(--surface-1) 92%, white 8%);
+  border-color: var(--border);
+}
+
+:root[data-theme='dark'] .content-share-meta-label {
+  color: var(--color-muted);
+}
+
+:root[data-theme='dark'] .content-share-meta-value {
+  color: var(--color-text);
 }
 
 .content-share-actions {
@@ -2690,6 +2704,57 @@
   gap: 0.4rem;
   font-size: 0.8rem;
   color: var(--color-text);
+}
+
+.library-storage-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.library-storage-row-actions .secondary,
+.library-storage-row-actions .btn--danger-link {
+  font-size: 0.78rem;
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+}
+
+.library-storage-row-actions .secondary {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  color: var(--color-text);
+}
+
+.library-storage-row-actions .secondary:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 8px 18px -18px rgba(15, 23, 42, 0.25);
+}
+
+.library-storage-row-actions .btn--danger-link {
+  border: 1px solid rgba(185, 28, 28, 0.28);
+  background: #fff5f5;
+  color: #b42318;
+  padding: 0.28rem 0.7rem;
+}
+
+.library-storage-row-actions .btn--danger-link:hover {
+  border-color: rgba(185, 28, 28, 0.55);
+  box-shadow: 0 8px 18px -16px rgba(185, 28, 28, 0.35);
+}
+
+.library-storage-advanced-toggle {
+  align-self: flex-start;
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--color-text);
+  border-radius: 999px;
+  padding: 0.25rem 0.65rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.library-storage-advanced-toggle:hover {
+  border-color: var(--border-strong);
 }
 
 .content-modal .content-actions {

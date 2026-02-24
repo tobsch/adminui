@@ -271,6 +271,7 @@ export type LibraryStorage = {
   username?: string;
   password?: string;
   guest?: boolean;
+  options?: string;
 };
 
 type LibraryStorageListResponse = {
@@ -291,6 +292,7 @@ export type CreateLibraryStoragePayload = {
   username?: string;
   password?: string;
   guest?: boolean;
+  options?: string;
   id?: string;
 };
 

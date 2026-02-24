@@ -97,6 +97,7 @@ type StorageFormState = {
   username: string;
   password: string;
   guest: boolean;
+  options: string;
 };
 
 type CustomRadioFormState = {
@@ -504,7 +505,42 @@ const createEmptyStorageForm = (): StorageFormState => ({
   username: '',
   password: '',
   guest: false,
+  options: 'rw,file_mode=0644,dir_mode=0755,iocharset=utf8',
 });
+
+function splitCifsOptions(input: string): string[] {
+  return input
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function buildReservedCifsOptions(form: StorageFormState): string[] {
+  const reserved = ['rw', 'file_mode=0644', 'dir_mode=0755', 'iocharset=utf8'];
+  const username = form.username.trim();
+  if (form.guest) {
+    reserved.push('guest');
+  } else if (username) {
+    reserved.push(`username=${username}`);
+  }
+  return reserved;
+}
+
+function extractExtraCifsOptions(input: string, form: StorageFormState): string[] {
+  const reserved = new Set(buildReservedCifsOptions(form));
+  return splitCifsOptions(input).filter((option) => {
+    if (reserved.has(option)) return false;
+    if (/^username=/i.test(option)) return false;
+    if (/^password=/i.test(option)) return false;
+    if (/^credentials=/i.test(option)) return false;
+    if (/^guest$/i.test(option)) return false;
+    return true;
+  });
+}
+
+function buildEffectiveCifsOptionsLine(form: StorageFormState): string {
+  return [...buildReservedCifsOptions(form), ...extractExtraCifsOptions(form.options, form)].join(',');
+}
 
 const createEmptyCustomRadioForm = (): CustomRadioFormState => ({
   name: '',
@@ -800,6 +836,8 @@ export default function ContentView(): JSX.Element {
   const [storageSubmitting, setStorageSubmitting] = React.useState(false);
   const [storageForm, setStorageForm] = React.useState<StorageFormState>(() => createEmptyStorageForm());
   const [storageModalOpen, setStorageModalOpen] = React.useState(false);
+  const [storageEditingId, setStorageEditingId] = React.useState<string | null>(null);
+  const [storageAdvancedOpen, setStorageAdvancedOpen] = React.useState(false);
   const [lineInInputs, setLineInInputs] = React.useState<LineInInputConfig[]>([]);
   const [zoneOptions, setZoneOptions] = React.useState<ZoneOption[]>([]);
   const [lineInModalOpen, setLineInModalOpen] = React.useState(false);
@@ -851,6 +889,10 @@ export default function ContentView(): JSX.Element {
       storageForm.folder.trim().length > 0
     );
   }, [storageForm]);
+  const storageEffectiveOptionsLine = React.useMemo(
+    () => buildEffectiveCifsOptionsLine(storageForm),
+    [storageForm],
+  );
   const customRadioFormValid = React.useMemo(() => {
     return customRadioForm.name.trim().length > 0 && customRadioForm.stream.trim().length > 0;
   }, [customRadioForm]);
@@ -1288,6 +1330,19 @@ export default function ContentView(): JSX.Element {
     void refreshLibraryStorageDetails(libraryStorages);
   }, [libraryStorages, refreshLibraryStorageDetails]);
 
+  React.useEffect(() => {
+    if (contentFilter !== 'library' || libraryStorages.length === 0) {
+      return undefined;
+    }
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      void refreshLibraryStorageDetails(libraryStorages);
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [contentFilter, libraryStorages, refreshLibraryStorageDetails]);
+
   const refreshCustomRadios = React.useCallback(async (): Promise<void> => {
     setCustomRadioLoading(true);
     setCustomRadioError(null);
@@ -1306,7 +1361,32 @@ export default function ContentView(): JSX.Element {
     void refreshCustomRadios();
   }, [refreshCustomRadios]);
 
-  const openStorageModal = (): void => {
+  const openStorageModal = (storage?: LibraryStorage): void => {
+    if (storage) {
+      setStorageEditingId(storage.id);
+      setStorageForm({
+        name: storage.name ?? '',
+        server: storage.server ?? '',
+        folder: storage.folder ?? '',
+        type: storage.type ?? 'cifs',
+        username: storage.guest ? '' : storage.username ?? '',
+        password: storage.guest ? '' : storage.password ?? '',
+        guest: storage.guest === true,
+        options: [
+          'rw',
+          'file_mode=0644',
+          'dir_mode=0755',
+          'iocharset=utf8',
+          ...(storage.guest ? ['guest'] : storage.username ? [`username=${storage.username}`] : []),
+          ...splitCifsOptions(storage.options ?? ''),
+        ].join(','),
+      });
+      setStorageAdvancedOpen((storage.options ?? '').trim().length > 0);
+    } else {
+      setStorageEditingId(null);
+      setStorageForm(createEmptyStorageForm());
+      setStorageAdvancedOpen(false);
+    }
     setStorageModalOpen(true);
     setStorageFeedback(null);
   };
@@ -1316,6 +1396,8 @@ export default function ContentView(): JSX.Element {
     if (resetFeedback) {
       setStorageFeedback(null);
     }
+    setStorageEditingId(null);
+    setStorageAdvancedOpen(false);
     setStorageForm(createEmptyStorageForm());
   };
 
@@ -1680,32 +1762,68 @@ export default function ContentView(): JSX.Element {
     }
   };
 
-  const handleAddLibraryStorage = async (): Promise<void> => {
+  const handleSaveLibraryStorage = async (): Promise<void> => {
     if (storageSubmitting || !storageFormValid) return;
     setStorageSubmitting(true);
     setStorageFeedback(null);
+    const previous = storageEditingId ? libraryStorages.find((entry) => entry.id === storageEditingId) : null;
+    const usernameInput = storageForm.username.trim();
+    const passwordInput = storageForm.password.trim();
+    const options = extractExtraCifsOptions(storageForm.options, storageForm).join(',');
+    const draftPayload = {
+      name: storageForm.name.trim(),
+      server: storageForm.server.trim(),
+      folder: storageForm.folder.trim(),
+      type: 'cifs',
+      guest: storageForm.guest,
+      username: storageForm.guest ? undefined : usernameInput || previous?.username || undefined,
+      password: storageForm.guest ? undefined : passwordInput || previous?.password || undefined,
+      options: options.trim() || undefined,
+    };
     try {
-      const payload = await createLibraryStorage({
-        name: storageForm.name.trim(),
-        server: storageForm.server.trim(),
-        folder: storageForm.folder.trim(),
-        type: 'cifs',
-        guest: storageForm.guest,
-        username: storageForm.guest ? undefined : storageForm.username.trim() || undefined,
-        password: storageForm.guest ? undefined : storageForm.password.trim() || undefined,
-      });
+      const payload = storageEditingId
+        ? await (async () => {
+            await deleteLibraryStorage(storageEditingId);
+            try {
+              return await createLibraryStorage({ ...draftPayload, id: storageEditingId });
+            } catch (createErr) {
+              if (previous) {
+                try {
+                  await createLibraryStorage({
+                    id: previous.id,
+                    name: previous.name,
+                    server: previous.server,
+                    folder: previous.folder,
+                    type: previous.type || 'cifs',
+                    guest: previous.guest,
+                    username: previous.guest ? undefined : previous.username,
+                    password: previous.guest ? undefined : previous.password,
+                    options: previous.options,
+                  });
+                } catch {
+                  // Best effort rollback; if this fails we still surface the original error.
+                }
+              }
+              throw createErr;
+            }
+          })()
+        : await createLibraryStorage(draftPayload);
       setLibraryStorages((prev) => {
         const filtered = prev.filter((entry) => entry.id !== payload.storage.id);
         return sortStorages([...filtered, payload.storage]);
       });
-      setStorageFeedback({ type: 'success', message: 'Share added successfully' });
+      setStorageFeedback({
+        type: 'success',
+        message: storageEditingId ? 'Share updated successfully' : 'Share added successfully',
+      });
       setStorageError(null);
       closeStorageModal(false);
     } catch (err) {
       setStorageFeedback({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to add share',
+        message: err instanceof Error ? err.message : storageEditingId ? 'Failed to update share' : 'Failed to add share',
       });
+      await refreshLibraryStorages();
     } finally {
       setStorageSubmitting(false);
     }
@@ -2723,6 +2841,14 @@ export default function ContentView(): JSX.Element {
                 <code>data/music/local</code>, upload audio here, or add network shares here or in the Loxone app.
               </p>
               <div className="content-section__actions">
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={handleLibraryRescan}
+                  disabled={libraryActionPending}
+                >
+                  {libraryActionPending ? 'Rescanning library…' : 'Rescan library'}
+                </button>
                 <button type="button" className="secondary" onClick={openStorageModal}>
                   Add share
                 </button>
@@ -2731,20 +2857,10 @@ export default function ContentView(): JSX.Element {
           </header>
 	          <div className="content-section__body">
 	            <div className="content-grid content-grid--stacked">
-	              <article className="content-card content-card--library">
-	                <header className="content-card__header content-card__header--stacked">
-	                  <div className="content-card__header-row">
-	                    <h3>Local library</h3>
-                    <button
-                      type="button"
-                      className="content-library-rescan content-library-rescan--header"
-                      onClick={handleLibraryRescan}
-                      disabled={libraryActionPending}
-                    >
-                      <span className="content-library-rescan__label">
-                        {libraryActionPending ? 'Rescanning…' : 'Rescan'}
-                      </span>
-                    </button>
+              <article className="content-card content-card--library">
+                <header className="content-card__header content-card__header--stacked">
+                  <div className="content-card__header-row">
+                    <h3>Local library</h3>
                   </div>
                   <div className="content-library-header-meta">
                     <div className="content-library-coverstrip" aria-label="Library cover art">
@@ -2898,97 +3014,138 @@ export default function ContentView(): JSX.Element {
                   </div>
                 </div>
               </article>
-	              {storageLoading ? (
-	                <article className="content-card content-card--wide">
-	                  <InlineState kind="loading" title="Loading shares" message="Fetching configured network shares…" />
-	                </article>
-	              ) : storageError ? (
+              {storageLoading ? (
+                <article className="content-card content-card--wide">
+                  <InlineState kind="loading" title="Loading shares" message="Fetching configured network shares…" />
+                </article>
+              ) : storageError ? (
 	                <article className="content-card content-card--wide">
 	                  <InlineState
 	                    kind="error"
 	                    title="Unable to load shares"
 	                    message={storageError}
 	                    action={{ label: 'Retry', onClick: () => void refreshLibraryStorages(), variant: 'primary' }}
-	                  />
-	                </article>
-	              ) : libraryStorages.length > 0 ? (
-	                <article className="content-card content-card--wide content-card--shares">
-	                  <header className="content-card__header content-card__header--split">
-	                    <div>
-	                      <h3>Shares</h3>
-	                      <p className="content-body-copy content-body-copy--muted">
-	                        Network shares exposed to the library.
-	                      </p>
-	                    </div>
-	                    <button
-	                      type="button"
-	                      className="content-library-rescan content-library-rescan--header"
-	                      onClick={handleLibraryRescan}
-	                      disabled={libraryActionPending}
-	                    >
-	                      <span className="content-library-rescan__label">
-	                        {libraryActionPending ? 'Rescanning…' : 'Rescan'}
-	                      </span>
-	                    </button>
-	                  </header>
-	                  <div className="content-list list-dividers">
-	                    {libraryStorages.map((storage) => {
-	                      const shareStats = libraryStorageStats[storage.id];
-	                      const shareServer = storage.server || '—';
-	                      const shareFolder = storage.folder ? `/${storage.folder}` : 'Share root';
-	                      const shareAccess = storage.guest
-	                        ? 'Guest'
-	                        : storage.username
-	                          ? `User: ${storage.username}`
-	                          : 'Credentials required';
-
-	                      const statLabel = shareStats
-	                        ? `${shareStats.tracks} tracks · ${shareStats.albums} albums · ${shareStats.artists} artists`
-	                        : '—';
-
-	                      return (
-	                        <Row
-	                          key={storage.id}
-	                          className="row--shares"
-	                          title={
-	                            <span className="row__name">
-	                              {storage.name}
-	                              {storage.server && !storage.name.includes(storage.server) ? ` (${storage.server})` : ''}
-	                            </span>
-	                          }
-	                          subtitle={<span className="row__subtle">{statLabel}</span>}
-	                          meta={
-	                            <>
-	                              <span title={shareServer}>Server: {shareServer}</span>
-	                              <span title={shareFolder}>Share: {shareFolder}</span>
-	                              <span title={shareAccess}>Access: {shareAccess}</span>
-	                            </>
-	                          }
-	                          actions={
-	                            <button
-	                              type="button"
-	                              className="btn btn--danger-link"
-	                              onClick={() => handleDeleteLibraryStorage(storage.id)}
-	                              disabled={deletingStorageId === storage.id}
-	                            >
-	                              {deletingStorageId === storage.id ? 'Removing…' : 'Remove'}
-	                            </button>
-	                          }
-	                        />
-	                      );
-	                    })}
-	                  </div>
-	                </article>
-	              ) : (
-	                <article className="content-card content-card--wide">
-	                  <InlineState
-	                    kind="empty"
-	                    title="No shares yet"
-	                    message="Add a share to expose remote music folders to the library."
-	                    action={{ label: 'Add share', onClick: openStorageModal, variant: 'primary' }}
-	                  />
+                  />
                 </article>
-              )}
+              ) : libraryStorages.length > 0 ? (
+                <>
+                  {libraryStorages.map((storage) => {
+                    const shareStats = libraryStorageStats[storage.id] ?? { tracks: 0, albums: 0, artists: 0 };
+                    const shareCovers = libraryStorageCovers[storage.id] ?? [];
+                    const visibleShareCovers = shareCovers.slice(0, shareCoverSlots);
+                    const shareServer = storage.server || '—';
+                    const shareFolder = storage.folder ? `/${storage.folder}` : 'Share root';
+                    const shareAccess = storage.guest
+                      ? 'Guest'
+                      : storage.username
+                        ? `User: ${storage.username}`
+                        : 'Credentials required';
+
+                    return (
+                      <article key={storage.id} className="content-card content-card--library content-card--share">
+                        <header className="content-card__header content-card__header--stacked">
+                          <div className="content-card__header-row">
+                            <div className="content-share-title">
+                              <h3>{storage.name}</h3>
+                              <span className="content-share-subtitle" title={`${shareServer}${shareFolder}`}>
+                                {shareServer}
+                                {shareFolder}
+                              </span>
+                            </div>
+                            <div className="library-storage-row-actions">
+                              <button
+                                type="button"
+                                className="secondary"
+                                onClick={() => openStorageModal(storage)}
+                                disabled={storageSubmitting || deletingStorageId === storage.id}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn--danger-link"
+                                onClick={() => handleDeleteLibraryStorage(storage.id)}
+                                disabled={storageSubmitting || deletingStorageId === storage.id}
+                              >
+                                {deletingStorageId === storage.id ? 'Removing…' : 'Remove'}
+                              </button>
+                            </div>
+                          </div>
+                          <div className="content-library-header-meta">
+                            <div className="content-library-coverstrip content-library-coverstrip--share" aria-label={`${storage.name} cover art`}>
+                              <div className="content-library-covers content-library-covers--compact">
+                                {visibleShareCovers.map((cover, index) => (
+                                  <div
+                                    key={`${storage.id}-cover-${cover.id}-${index}`}
+                                    className="content-library-cover content-library-cover--compact"
+                                    title={`${cover.album} · ${cover.artist}`}
+                                  >
+                                    <img
+                                      src={cover.coverurl?.trim() || buildLibraryFallbackCover(cover.album, cover.artist)}
+                                      alt={`${cover.album} cover`}
+                                      loading="lazy"
+                                      onError={(event) => {
+                                        const fallback = buildLibraryFallbackCover(cover.album, cover.artist);
+                                        if (event.currentTarget.src !== fallback) {
+                                          event.currentTarget.src = fallback;
+                                        }
+                                      }}
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="content-library-stats">
+                              <div className="content-library-stats__item">
+                                <span className="content-library-stats__label">Tracks</span>
+                                <span className="content-library-stats__value">{shareStats.tracks}</span>
+                              </div>
+                              <div className="content-library-stats__item">
+                                <span className="content-library-stats__label">Albums</span>
+                                <span className="content-library-stats__value">{shareStats.albums}</span>
+                              </div>
+                              <div className="content-library-stats__item">
+                                <span className="content-library-stats__label">Artists</span>
+                                <span className="content-library-stats__value">{shareStats.artists}</span>
+                              </div>
+                            </div>
+                            <div className="content-share-info">
+                              <div className="content-share-meta-list">
+                                <div className="content-share-meta-item">
+                                  <span className="content-share-meta-label">Server</span>
+                                  <span className="content-share-meta-value" title={shareServer}>
+                                    {shareServer}
+                                  </span>
+                                </div>
+                                <div className="content-share-meta-item">
+                                  <span className="content-share-meta-label">Share</span>
+                                  <span className="content-share-meta-value" title={shareFolder}>
+                                    {shareFolder}
+                                  </span>
+                                </div>
+                                <div className="content-share-meta-item">
+                                  <span className="content-share-meta-label">Access</span>
+                                  <span className="content-share-meta-value" title={shareAccess}>
+                                    {shareAccess}
+                                  </span>
+                                </div>
+                                {storage.options ? (
+                                  <div className="content-share-meta-item">
+                                    <span className="content-share-meta-label">Advanced</span>
+                                    <span className="content-share-meta-value" title={storage.options}>
+                                      Configured
+                                    </span>
+                                  </div>
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+                        </header>
+                      </article>
+                    );
+                  })}
+                </>
+              ) : null}
             </div>
           </div>
         </section>
@@ -4200,7 +4357,7 @@ export default function ContentView(): JSX.Element {
         >
               <div className="content-modal-header">
                 <div>
-                  <h4 id="storage-modal-title">Add network share</h4>
+                  <h4 id="storage-modal-title">{storageEditingId ? 'Edit network share' : 'Add network share'}</h4>
                   <p className="content-body-copy">
                     Provide the network details of your NAS or network share. Credentials are optional when guest access is enabled.
                   </p>
@@ -4289,15 +4446,38 @@ export default function ContentView(): JSX.Element {
                     Allow guest access (no credentials)
                   </label>
                 </div>
+                <div className="library-storage-form-section">
+                  <button
+                    type="button"
+                    className="library-storage-advanced-toggle"
+                    onClick={() => setStorageAdvancedOpen((prev) => !prev)}
+                    aria-expanded={storageAdvancedOpen}
+                  >
+                    Advanced
+                  </button>
+                  {storageAdvancedOpen ? (
+                    <div className="library-storage-form-field">
+                      <label htmlFor="storage-options">CIFS mount options</label>
+                      <input
+                        id="storage-options"
+                        type="text"
+                        value={storageEffectiveOptionsLine}
+                        onChange={(e) => updateStorageForm({ options: e.target.value })}
+                        placeholder="vers=3.0,noserverino,cache=none"
+                        autoComplete="off"
+                      />
+                    </div>
+                  ) : null}
+                </div>
               </div>
               <div className="content-actions library-storage-actions">
                 <button
                   type="button"
                   className="primary"
-                  onClick={handleAddLibraryStorage}
+                  onClick={handleSaveLibraryStorage}
                   disabled={!storageFormValid || storageSubmitting}
                 >
-                  {storageSubmitting ? 'Adding…' : 'Add share'}
+                  {storageSubmitting ? 'Saving…' : storageEditingId ? 'Save share' : 'Add share'}
                 </button>
                 <button type="button" className="secondary" onClick={() => closeStorageModal(true)} disabled={storageSubmitting}>
                   Cancel
