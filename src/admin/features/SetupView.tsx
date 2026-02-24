@@ -7,7 +7,6 @@ import {
   importServerConfig,
   reinitializeServer,
   updateAdminUi,
-  updateAudioServerAlertPreDelayMs,
   updateAudioServerIp,
   updateAudioServerMacId,
   updateComponentPackage,
@@ -86,9 +85,6 @@ export default function SetupView(): JSX.Element {
   const [adminUiUpdateRelease, setAdminUiUpdateRelease] = React.useState<string | null>(null);
   const [componentUpdatingByName, setComponentUpdatingByName] = React.useState<Record<string, boolean>>({});
   const [setupTab, setSetupTab] = React.useState<SetupTabKey>('config');
-  const [alertsPreDelayInput, setAlertsPreDelayInput] = React.useState('');
-  const [alertsPreDelayDirty, setAlertsPreDelayDirty] = React.useState(false);
-  const [alertsPreDelaySaving, setAlertsPreDelaySaving] = React.useState(false);
   const [eventSoundUploading, setEventSoundUploading] = React.useState(false);
   const [eventSoundFilename, setEventSoundFilename] = React.useState('');
   const eventSoundInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -347,9 +343,6 @@ export default function SetupView(): JSX.Element {
   const configuredMacId = data?.config?.system?.audioserver?.macId ?? '';
   const configuredIp = data?.config?.system?.audioserver?.ip ?? '';
   const mixedGroupConfigured = data?.config?.groups?.mixedGroupEnabled;
-  const configuredAlertsPreDelayMs = Number.isFinite(data?.config?.system?.audioserver?.alertPreDelayMs)
-    ? Math.max(0, Math.floor(Number(data?.config?.system?.audioserver?.alertPreDelayMs)))
-    : 0;
 
   React.useEffect(() => {
     if (!macDirty) {
@@ -368,20 +361,6 @@ export default function SetupView(): JSX.Element {
       setMixedGroupEnabled(mixedGroupConfigured);
     }
   }, [mixedGroupConfigured]);
-
-  React.useEffect(() => {
-    if (alertsPreDelayDirty) return;
-    setAlertsPreDelayInput(String(configuredAlertsPreDelayMs));
-  }, [alertsPreDelayDirty, configuredAlertsPreDelayMs]);
-
-  const parsedAlertsPreDelayMs =
-    alertsPreDelayInput.trim() === '' ? Number.NaN : Number(alertsPreDelayInput);
-  const alertsPreDelayValid =
-    Number.isFinite(parsedAlertsPreDelayMs) &&
-    Number.isInteger(parsedAlertsPreDelayMs) &&
-    parsedAlertsPreDelayMs >= 0;
-  const alertsPreDelayChanged =
-    alertsPreDelayValid && parsedAlertsPreDelayMs !== configuredAlertsPreDelayMs;
 
   const isPaired = Boolean(status?.paired);
 
@@ -1240,63 +1219,13 @@ export default function SetupView(): JSX.Element {
                   </div>
                   <div className="setup-system-panel setup-system-panel--compact card card--pad-sm">
                     <div className="setup-system-header">
-                      <h4>Alert settings</h4>
-                      <p>Timing and playback behaviour for built-in alerts.</p>
+                      <h4>Alert timing</h4>
+                      <p>Playback pre-delay is now configured per zone in Zones → Power management.</p>
                     </div>
-                    <div className="setup-form">
-                      <div className="form-control">
-                        <label htmlFor="setup-alerts-predelay">Alerts pre-delay (ms)</label>
-                        <input
-                          id="setup-alerts-predelay"
-                          type="number"
-                          min={0}
-                          step={50}
-                          inputMode="numeric"
-                          value={alertsPreDelayInput}
-                          disabled={alertsPreDelaySaving}
-                          onChange={(event) => {
-                            setAlertsPreDelayInput(event.target.value);
-                            setAlertsPreDelayDirty(true);
-                          }}
-                        />
-                        <p className="setup-card__hint">Adds a fixed delay before starting an alert. Set to 0 to disable.</p>
-                        {!alertsPreDelayValid && alertsPreDelayDirty ? (
-                          <p className="setup-card__hint">Enter a whole number of milliseconds (0 or higher).</p>
-                        ) : null}
-                      </div>
-                    </div>
-                    <div className="setup-system-actions">
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={!alertsPreDelayChanged || alertsPreDelaySaving}
-                        onClick={async () => {
-                          if (!alertsPreDelayValid) return;
-                          setAlertsPreDelaySaving(true);
-                          try {
-                            await updateAudioServerAlertPreDelayMs(parsedAlertsPreDelayMs);
-                            const fresh = (await getConfig()) as SetupConfig;
-                            setData(fresh);
-                            setAlertsPreDelayDirty(false);
-                            pushAlert({
-                              tone: 'success',
-                              title: 'Saved',
-                              message: 'Alert settings updated.',
-                            });
-                          } catch (err) {
-                            pushAlert({
-                              tone: 'error',
-                              title: 'Save failed',
-                              message: err instanceof Error ? err.message : 'Failed to update alert settings',
-                            });
-                          } finally {
-                            setAlertsPreDelaySaving(false);
-                          }
-                        }}
-                      >
-                        {alertsPreDelaySaving ? 'Saving…' : 'Save'}
-                      </button>
-                    </div>
+                    <p className="setup-system-copy">
+                      Use <code>powerManager.playbackPreDelayMs</code> on each zone to delay all playback types
+                      (alerts, TTS, music streams) until amps/speakers are ready.
+                    </p>
                   </div>
                   <div className="setup-system-panel setup-system-panel--event-sounds card card--pad-sm">
                     <div className="setup-system-header">

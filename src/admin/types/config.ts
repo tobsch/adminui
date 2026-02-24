@@ -8,7 +8,6 @@ export type AudioServerConfig = {
   name?: string;
   uuid?: string;
   macId?: string;
-  alertPreDelayMs?: number;
   paired?: boolean;
   extensions?: AudioServerExtension[];
 };

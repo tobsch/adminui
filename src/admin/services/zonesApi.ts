@@ -24,6 +24,7 @@ export type ZonePlaybackState = {
   sourceName?: string;
   station?: string;
   state?: string;
+  powerState?: 'on' | 'off';
   updatedAt?: string | number | null;
   tech?: {
     input?: {

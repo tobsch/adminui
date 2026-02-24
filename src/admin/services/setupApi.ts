@@ -59,15 +59,6 @@ export async function updateGroupsConfig(mixedGroupEnabled: boolean): Promise<vo
   });
 }
 
-export async function updateAudioServerAlertPreDelayMs(alertPreDelayMs: number): Promise<void> {
-  await requestOk(`${API_BASE}/config/system`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ audioserver: { alertPreDelayMs } }),
-    errorMessage: 'Failed to update alert settings',
-  });
-}
-
 type AdminUiUpdateResponse = {
   ok: boolean;
   release: string;

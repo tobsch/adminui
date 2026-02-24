@@ -1,7 +1,7 @@
 import React from 'react';
 import './ZonesView.css';
 import { getConfig } from '../services/setupApi';
-import { updateZones } from '../services/zonesApi';
+import { fetchZoneStates, updateZones, type ZonePlaybackState } from '../services/zonesApi';
 import { useGlobalAlert } from '../components/GlobalAlert';
 import { useConfirm } from '../components/ConfirmDialog';
 import InlineState from '../components/InlineState';
@@ -122,6 +122,7 @@ export default function ZonesView(): JSX.Element {
     spotifyEnabled: true,
     bluetoothEnabled: true,
   });
+  const [zoneStateMap, setZoneStateMap] = React.useState<Record<number, ZonePlaybackState>>({});
   const { push: pushAlert } = useGlobalAlert();
   const { confirm } = useConfirm();
   const closeZoneModal = React.useCallback((): void => {
@@ -132,7 +133,11 @@ export default function ZonesView(): JSX.Element {
     setLoading(true);
     setError(null);
     try {
-      const [cfg, definitions] = await Promise.all([getConfig(), getTransportDefinitions()]);
+      const [cfg, definitions, states] = await Promise.all([
+        getConfig(),
+        getTransportDefinitions(),
+        fetchZoneStates().catch(() => null),
+      ]);
       if (signal?.aborted) return;
       const data = cfg as ConfigResponse;
       const rawZones = data.config?.zones ?? [];
@@ -150,6 +155,7 @@ export default function ZonesView(): JSX.Element {
         bluetoothEnabled: inputs.bluetooth?.enabled !== false,
       });
       setTransportDefinitions(definitions);
+      setZoneStateMap(states?.map ?? {});
       const sanitizedZones = rawZones.map((zone) => {
         const next: Zone = { ...zone };
         const inputs: ZoneInputConfig = { ...(zone.inputs ?? {}) };
@@ -176,6 +182,26 @@ export default function ZonesView(): JSX.Element {
     void refreshZones(controller.signal);
     return () => controller.abort();
   }, [refreshZones]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const poll = async (): Promise<void> => {
+      try {
+        const states = await fetchZoneStates();
+        if (!cancelled) {
+          setZoneStateMap(states.map);
+        }
+      } catch {
+        // Keep current UI state on transient polling failures.
+      }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
 
   function handleTileOutputLatencyChange(zoneId: number, value: string): void {
     setTileOutputLatencyDrafts((prev) => ({ ...prev, [zoneId]: value }));
@@ -739,7 +765,17 @@ export default function ZonesView(): JSX.Element {
                         : latencyMode === null
                           ? 'Latency is not available for this output.'
                           : null;
-                  const powerSummary = describePowerManager(zone.powerManager);
+                  const powerSummary = describePowerManager(zone.powerManager, zoneStateMap[zone.id]?.powerState);
+                  const powerIsOn = zoneStateMap[zone.id]?.powerState === 'on';
+                  const powerIsOff = !powerIsOn;
+                  const powerSummaryLabel = powerIsOn ? 'On' : 'Off';
+                  const switchingEnabled = Boolean(
+                    zone.powerManager?.gpio?.enabled ||
+                    zone.powerManager?.url?.enabled ||
+                    zone.powerManager?.udp?.enabled ||
+                    zone.powerManager?.crelay?.enabled,
+                  );
+                  const switchingLabel = switchingEnabled ? 'On' : 'State only';
                   return (
                     <li key={zone.id} className="zone-row card card--pad-sm card--hover">
                       <Row
@@ -753,6 +789,59 @@ export default function ZonesView(): JSX.Element {
                       />
 
                       <div className="zone-tile__split">
+                        <div className="zone-section zone-section--power">
+                          <div className="zone-section-head">
+                            <p className="zone-section-label">Power state</p>
+                            <span
+                              className={`chip chip--sm chip--static zone-power-state-chip${
+                                powerIsOn ? ' zone-power-state-chip--on' : ''
+                              }${powerIsOff ? ' zone-power-state-chip--off' : ''}`}
+                            >
+                              {powerSummaryLabel}
+                            </span>
+                          </div>
+                          <div className="zone-output-row zone-power-tile">
+                            <div className="zone-power-tile__content">
+                              <p className="zone-power-tile__eyebrow">Power management</p>
+                              <p className="zone-power-tile__value">{switchingLabel}</p>
+                            </div>
+                            <button
+                              type="button"
+                              className="zone-power-tile__action"
+                              onClick={() =>
+                                setActiveZoneModal({ zoneId: zone.id, groupLabel: group.label, type: 'power' })
+                              }
+                              disabled={saving}
+                            >
+                              Configure
+                            </button>
+                          </div>
+                        </div>
+                        <div className="zone-section">
+                          <div className="zone-section-head">
+                            <p className="zone-section-label">State controller</p>
+                          </div>
+                          <div className={stateRowClassName}>
+                            <div className="zone-state-row__control">
+                              <select
+                                value={stateControllerValue}
+                                disabled={saving}
+                                onChange={(event) => void handleStateControllerChange(zone, event.target.value)}
+                                aria-label={`State controller for ${zone.name}`}
+                              >
+                                {STATE_CONTROLLER_OPTIONS.map((option) => (
+                                  <option
+                                    key={option.value}
+                                    value={option.value}
+                                    disabled={!stateBinding.selectable && option.value !== 'internal'}
+                                  >
+                                    {option.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                        </div>
                         <div className="zone-section">
                           <div className="zone-section-head">
                             <p className="zone-section-label">Inputs</p>
@@ -804,59 +893,6 @@ export default function ZonesView(): JSX.Element {
                                 )}
                               </div>
                             ))}
-                          </div>
-                        </div>
-                        <div className="zone-section">
-                          <div className="zone-section-head">
-                            <p className="zone-section-label">State controller</p>
-                          </div>
-                          <div className={stateRowClassName}>
-                            <div className="zone-state-row__control">
-                              <select
-                                value={stateControllerValue}
-                                disabled={saving}
-                                onChange={(event) => void handleStateControllerChange(zone, event.target.value)}
-                                aria-label={`State controller for ${zone.name}`}
-                              >
-                                {STATE_CONTROLLER_OPTIONS.map((option) => (
-                                  <option
-                                    key={option.value}
-                                    value={option.value}
-                                    disabled={!stateBinding.selectable && option.value !== 'internal'}
-                                  >
-                                    {option.label}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="zone-section zone-section--power">
-                          <div className="zone-section-head">
-                            <p className="zone-section-label">Power management</p>
-                            <span
-                              className={`chip chip--sm chip--static ${
-                                powerSummary === 'Disabled' ? '' : 'is-active'
-                              }`}
-                            >
-                              {powerSummary === 'Disabled' ? 'Disabled' : powerSummary}
-                            </span>
-                          </div>
-                          <div className="zone-output-row zone-power-tile">
-                            <div className="zone-power-tile__content">
-                              <p className="zone-power-tile__eyebrow">Zone power actions</p>
-                              <p className="zone-power-tile__value">{powerSummary}</p>
-                            </div>
-                            <button
-                              type="button"
-                              className="zone-power-tile__action"
-                              onClick={() =>
-                                setActiveZoneModal({ zoneId: zone.id, groupLabel: group.label, type: 'power' })
-                              }
-                              disabled={saving}
-                            >
-                              Configure
-                            </button>
                           </div>
                         </div>
                         <div className="zone-section">
@@ -1156,13 +1192,13 @@ export default function ZonesView(): JSX.Element {
                       </p>
                       <p className="zone-output-modal__zone-id">#{activeZoneInfo.zone.id}</p>
                     </div>
-                    <p className="zone-output-modal__meta">Power management</p>
+                    <p className="zone-output-modal__meta">Zone power state</p>
                   </div>
                 </div>
                 <div className="zone-detail-stack">
                   <p className="zone-detail-text muted">
                     Configure optional power actions per zone. ON runs when playback starts, OFF runs when playback
-                    pauses or stops.
+                    pauses or stops. You can also delay stream start so amps/speakers can wake up first.
                   </p>
                 </div>
                 <ZonePowerManagerSection
@@ -2854,7 +2890,7 @@ function ZonePowerManagerSection({
   onCancel,
 }: ZonePowerManagerProps): JSX.Element {
   const [draft, setDraft] = React.useState<ZonePowerManagerConfig>(() => clonePowerManager(config));
-  const [method, setMethod] = React.useState<'gpio' | 'url' | 'udp' | 'crelay'>(() =>
+  const [method, setMethod] = React.useState<'disabled' | 'gpio' | 'url' | 'udp' | 'crelay'>(() =>
     detectPowerMethod(config),
   );
 
@@ -2874,29 +2910,8 @@ function ZonePowerManagerSection({
   };
 
   const save = async (): Promise<void> => {
-    const prepared = clonePowerManager(draft);
-    if (prepared.enabled !== false) {
-      prepared.gpio = { ...(prepared.gpio ?? {}), enabled: method === 'gpio' };
-      prepared.url = { ...(prepared.url ?? {}), enabled: method === 'url' };
-      prepared.udp = { ...(prepared.udp ?? {}), enabled: method === 'udp' };
-      prepared.crelay = { ...(prepared.crelay ?? {}), enabled: method === 'crelay' };
-    }
-    await onChange(normalizePowerManagerForSave(prepared));
+    await onChange(normalizePowerManagerForSave(clonePowerManager(draft)));
   };
-
-  const isEnabled = draft.enabled !== false;
-  const activateMethod = (nextMethod: 'gpio' | 'url' | 'udp' | 'crelay'): void => {
-    setMethod(nextMethod);
-    setDraft((prev) => {
-      const next = clonePowerManager(prev);
-      next.gpio = { ...(next.gpio ?? {}), enabled: nextMethod === 'gpio' };
-      next.url = { ...(next.url ?? {}), enabled: nextMethod === 'url' };
-      next.udp = { ...(next.udp ?? {}), enabled: nextMethod === 'udp' };
-      next.crelay = { ...(next.crelay ?? {}), enabled: nextMethod === 'crelay' };
-      return next;
-    });
-  };
-
   const methodDescriptions: Record<'gpio' | 'url' | 'udp' | 'crelay', string> = {
     gpio: 'Toggle a local GPIO pin when zone playback starts/stops.',
     url: 'Call ON/OFF HTTP endpoints.',
@@ -2904,61 +2919,44 @@ function ZonePowerManagerSection({
     crelay: 'Switch a CRelay channel via serial device.',
   };
   const gpioDriver = draft.gpio?.driver === 'gpioset' ? 'gpioset' : 'sysfs';
+  const setSwitchingMethod = (nextMethod: 'disabled' | 'gpio' | 'url' | 'udp' | 'crelay'): void => {
+    setMethod(nextMethod);
+    setDraft((prev) => {
+      const next = clonePowerManager(prev);
+      next.gpio = { ...(next.gpio ?? {}), enabled: false };
+      next.url = { ...(next.url ?? {}), enabled: false };
+      next.udp = { ...(next.udp ?? {}), enabled: false };
+      next.crelay = { ...(next.crelay ?? {}), enabled: false };
+      if (nextMethod !== 'disabled') {
+        (next as any)[nextMethod] = {
+          ...((next as any)[nextMethod] ?? {}),
+          enabled: true,
+        };
+      }
+      return next;
+    });
+  };
 
   return (
     <div className="zone-power-manager">
       <section className="zone-power-panel">
         <div className="zone-power-panel__header">
           <div>
-            <p className="zone-power-panel__title">General</p>
-            <p className="zone-power-panel__subtitle">Master switch, delays and method action.</p>
+            <p className="zone-power-panel__title">Global</p>
+            <p className="zone-power-panel__subtitle">Playback behavior independent of switching method.</p>
           </div>
-          <label className="zone-switch zone-switch--compact">
-            <input
-              type="checkbox"
-              checked={isEnabled}
-              disabled={saving}
-              onChange={(event) => setBool('enabled', event.target.checked)}
-            />
-            <span className="zone-switch-slider" />
-          </label>
         </div>
-        <div className="zone-power-methods">
-          <button
-            type="button"
-            className={`chip chip--sm${method === 'gpio' ? ' is-active' : ''}`}
-            onClick={() => activateMethod('gpio')}
-            disabled={saving || !isEnabled}
-          >
-            GPIO
-          </button>
-          <button
-            type="button"
-            className={`chip chip--sm${method === 'url' ? ' is-active' : ''}`}
-            onClick={() => activateMethod('url')}
-            disabled={saving || !isEnabled}
-          >
-            URL
-          </button>
-          <button
-            type="button"
-            className={`chip chip--sm${method === 'udp' ? ' is-active' : ''}`}
-            onClick={() => activateMethod('udp')}
-            disabled={saving || !isEnabled}
-          >
-            UDP
-          </button>
-          <button
-            type="button"
-            className={`chip chip--sm${method === 'crelay' ? ' is-active' : ''}`}
-            onClick={() => activateMethod('crelay')}
-            disabled={saving || !isEnabled}
-          >
-            CRelay
-          </button>
-        </div>
-        <p className="zone-power-panel__method-copy">{methodDescriptions[method]}</p>
         <div className="zone-output-fields zone-power-panel__fields zone-power-panel__fields--general">
+          <label className="zone-output-field">
+            <span>Playback pre-delay (ms)</span>
+            <input
+              type="number"
+              min={0}
+              value={stringifyNumber(draft.playbackPreDelayMs)}
+              onChange={(event) => setNumber('playbackPreDelayMs', event.target.value)}
+              disabled={saving}
+            />
+          </label>
           <label className="zone-output-field">
             <span>On delay (ms)</span>
             <input
@@ -2966,7 +2964,7 @@ function ZonePowerManagerSection({
               min={0}
               value={stringifyNumber(draft.onDelayMs)}
               onChange={(event) => setNumber('onDelayMs', event.target.value)}
-              disabled={saving || !isEnabled}
+              disabled={saving}
             />
           </label>
           <label className="zone-output-field">
@@ -2976,200 +2974,214 @@ function ZonePowerManagerSection({
               min={0}
               value={stringifyNumber(draft.offDelayMs)}
               onChange={(event) => setNumber('offDelayMs', event.target.value)}
-              disabled={saving || !isEnabled}
+              disabled={saving}
             />
           </label>
+          <label className="zone-output-field">
+            <span>Switching method</span>
+            <select
+              className="zone-power-switching-select"
+              value={method}
+              onChange={(event) =>
+                setSwitchingMethod(
+                  event.target.value as 'disabled' | 'gpio' | 'url' | 'udp' | 'crelay',
+                )
+              }
+              disabled={saving}
+            >
+              <option value="disabled">Disabled</option>
+              <option value="gpio">GPIO</option>
+              <option value="url">URL</option>
+              <option value="udp">UDP</option>
+              <option value="crelay">CRelay</option>
+            </select>
+          </label>
         </div>
-        {method === 'gpio' && (
-          <div className="zone-output-fields zone-power-panel__fields zone-power-panel__fields--gpio">
-            <label className="zone-output-field">
-              <span>Pin</span>
-              <input
-                type="number"
-                min={0}
-                value={stringifyNumber(draft.gpio?.pin)}
-                onChange={(event) => setNumber('gpio.pin', event.target.value)}
-                disabled={saving || !isEnabled}
-              />
-            </label>
-            <label className="zone-output-field">
-              <span>Driver</span>
-              <select
-                value={draft.gpio?.driver ?? 'sysfs'}
-                onChange={(event) => setString('gpio.driver', event.target.value)}
-                disabled={saving || !isEnabled}
-              >
-                <option value="sysfs">sysfs</option>
-                <option value="gpioset">gpioset</option>
-              </select>
-            </label>
-            <label className="zone-output-field">
-              <span>Active high</span>
-              <select
-                value={draft.gpio?.activeHigh === false ? 'false' : 'true'}
-                onChange={(event) => setBool('gpio.activeHigh', event.target.value !== 'false')}
-                disabled={saving || !isEnabled}
-              >
-                <option value="true">true</option>
-                <option value="false">false</option>
-              </select>
-            </label>
-            {gpioDriver === 'sysfs' && (
-              <label className="zone-output-field">
-                <span>Base path (sysfs)</span>
-                <input
-                  type="text"
-                  value={draft.gpio?.basePath ?? ''}
-                  onChange={(event) => setString('gpio.basePath', event.target.value)}
-                  disabled={saving || !isEnabled}
-                  placeholder="/sys/class/gpio"
-                />
-              </label>
-            )}
-            {gpioDriver === 'gpioset' && (
-              <>
-                <label className="zone-output-field">
-                  <span>Chip (gpioset)</span>
-                  <input
-                    type="text"
-                    value={draft.gpio?.chip ?? ''}
-                    onChange={(event) => setString('gpio.chip', event.target.value)}
-                    disabled={saving || !isEnabled}
-                    placeholder="gpiochip0"
-                  />
-                </label>
-                <label className="zone-output-field">
-                  <span>gpioset path</span>
-                  <input
-                    type="text"
-                    value={draft.gpio?.gpiosetPath ?? ''}
-                    onChange={(event) => setString('gpio.gpiosetPath', event.target.value)}
-                    disabled={saving || !isEnabled}
-                    placeholder="/usr/bin/gpioset"
-                  />
-                </label>
-              </>
-            )}
-          </div>
-        )}
-
-        {method === 'url' && (
-          <div className="zone-output-fields zone-power-panel__fields zone-power-panel__fields--url">
-            <label className="zone-output-field">
-              <span>On URL</span>
-              <input
-                type="text"
-                value={draft.url?.onUrl ?? ''}
-                onChange={(event) => setString('url.onUrl', event.target.value)}
-                disabled={saving || !isEnabled}
-                placeholder="http://device/on"
-              />
-            </label>
-            <label className="zone-output-field">
-              <span>Off URL</span>
-              <input
-                type="text"
-                value={draft.url?.offUrl ?? ''}
-                onChange={(event) => setString('url.offUrl', event.target.value)}
-                disabled={saving || !isEnabled}
-                placeholder="http://device/off"
-              />
-            </label>
-            <label className="zone-output-field">
-              <span>Insecure TLS</span>
-              <select
-                value={draft.url?.insecure === true ? 'true' : 'false'}
-                onChange={(event) => setBool('url.insecure', event.target.value === 'true')}
-                disabled={saving || !isEnabled}
-              >
-                <option value="false">false</option>
-                <option value="true">true</option>
-              </select>
-            </label>
-            <label className="zone-output-field">
-              <span>curl path</span>
-              <input
-                type="text"
-                value={draft.url?.curlPath ?? ''}
-                onChange={(event) => setString('url.curlPath', event.target.value)}
-                disabled={saving || !isEnabled}
-                placeholder="/usr/bin/curl"
-              />
-            </label>
-          </div>
-        )}
-
-        {method === 'udp' && (
-          <div className="zone-output-fields zone-power-panel__fields zone-power-panel__fields--udp">
-            <label className="zone-output-field">
-              <span>Host</span>
-              <input
-                type="text"
-                value={draft.udp?.host ?? ''}
-                onChange={(event) => setString('udp.host', event.target.value)}
-                disabled={saving || !isEnabled}
-                placeholder="192.168.1.50"
-              />
-            </label>
-            <label className="zone-output-field">
-              <span>Port</span>
-              <input
-                type="number"
-                min={1}
-                max={65535}
-                value={stringifyNumber(draft.udp?.port)}
-                onChange={(event) => setNumber('udp.port', event.target.value)}
-                disabled={saving || !isEnabled}
-              />
-            </label>
-            <label className="zone-output-field">
-              <span>On payload</span>
-              <input
-                type="text"
-                value={draft.udp?.onPayload ?? ''}
-                onChange={(event) => setString('udp.onPayload', event.target.value)}
-                disabled={saving || !isEnabled}
-                placeholder="ON"
-              />
-            </label>
-            <label className="zone-output-field">
-              <span>Off payload</span>
-              <input
-                type="text"
-                value={draft.udp?.offPayload ?? ''}
-                onChange={(event) => setString('udp.offPayload', event.target.value)}
-                disabled={saving || !isEnabled}
-                placeholder="OFF"
-              />
-            </label>
-          </div>
-        )}
-
-        {method === 'crelay' && (
-          <div className="zone-output-fields zone-power-panel__fields zone-power-panel__fields--crelay">
-            <label className="zone-output-field">
-              <span>Serial</span>
-              <input
-                type="text"
-                value={draft.crelay?.serial ?? ''}
-                onChange={(event) => setString('crelay.serial', event.target.value)}
-                disabled={saving || !isEnabled}
-                placeholder="/dev/ttyUSB0"
-              />
-            </label>
-            <label className="zone-output-field">
-              <span>Relay</span>
-              <input
-                type="text"
-                value={draft.crelay?.relay ?? ''}
-                onChange={(event) => setString('crelay.relay', event.target.value)}
-                disabled={saving || !isEnabled}
-                placeholder="1"
-              />
-            </label>
-          </div>
-        )}
       </section>
+
+      {method !== 'disabled' && (
+        <>
+          <section className="zone-power-panel">
+            <div className="zone-power-panel__header">
+              <div>
+                <p className="zone-power-panel__title">Actions</p>
+                <p className="zone-power-panel__subtitle">Optional switch method configuration.</p>
+              </div>
+            </div>
+            <p className="zone-power-panel__method-copy">
+              {method !== 'disabled' ? methodDescriptions[method] : ''}
+            </p>
+            {method === 'gpio' && (
+              <div className="zone-output-fields zone-power-panel__fields zone-power-panel__fields--gpio">
+                <label className="zone-output-field">
+                  <span>Pin</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={stringifyNumber(draft.gpio?.pin)}
+                    onChange={(event) => setNumber('gpio.pin', event.target.value)}
+                    disabled={saving}
+                  />
+                </label>
+                <label className="zone-output-field">
+                  <span>Driver</span>
+                  <select
+                    value={draft.gpio?.driver ?? 'sysfs'}
+                    onChange={(event) => setString('gpio.driver', event.target.value)}
+                    disabled={saving}
+                  >
+                    <option value="sysfs">sysfs</option>
+                    <option value="gpioset">gpioset</option>
+                  </select>
+                </label>
+                <label className="zone-output-field">
+                  <span>Active high</span>
+                  <select
+                    value={draft.gpio?.activeHigh === false ? 'false' : 'true'}
+                    onChange={(event) => setBool('gpio.activeHigh', event.target.value !== 'false')}
+                    disabled={saving}
+                  >
+                    <option value="true">true</option>
+                    <option value="false">false</option>
+                  </select>
+                </label>
+                {gpioDriver === 'sysfs' && (
+                  <label className="zone-output-field">
+                    <span>Base path (sysfs)</span>
+                    <input
+                      type="text"
+                      value={draft.gpio?.basePath ?? ''}
+                      onChange={(event) => setString('gpio.basePath', event.target.value)}
+                      disabled={saving}
+                      placeholder="/sys/class/gpio"
+                    />
+                  </label>
+                )}
+                {gpioDriver === 'gpioset' && (
+                  <>
+                    <label className="zone-output-field">
+                      <span>Chip (gpioset)</span>
+                      <input
+                        type="text"
+                        value={draft.gpio?.chip ?? ''}
+                        onChange={(event) => setString('gpio.chip', event.target.value)}
+                        disabled={saving}
+                        placeholder="gpiochip0"
+                      />
+                    </label>
+                    <label className="zone-output-field">
+                      <span>gpioset path</span>
+                      <input
+                        type="text"
+                        value={draft.gpio?.gpiosetPath ?? ''}
+                        onChange={(event) => setString('gpio.gpiosetPath', event.target.value)}
+                        disabled={saving}
+                        placeholder="/usr/bin/gpioset"
+                      />
+                    </label>
+                  </>
+                )}
+              </div>
+            )}
+
+            {method === 'url' && (
+              <div className="zone-output-fields zone-power-panel__fields zone-power-panel__fields--url">
+                <label className="zone-output-field">
+                  <span>On URL</span>
+                  <input
+                    type="text"
+                    value={draft.url?.onUrl ?? ''}
+                    onChange={(event) => setString('url.onUrl', event.target.value)}
+                    disabled={saving}
+                    placeholder="http://device/on"
+                  />
+                </label>
+                <label className="zone-output-field">
+                  <span>Off URL</span>
+                  <input
+                    type="text"
+                    value={draft.url?.offUrl ?? ''}
+                    onChange={(event) => setString('url.offUrl', event.target.value)}
+                    disabled={saving}
+                    placeholder="http://device/off"
+                  />
+                </label>
+              </div>
+            )}
+
+            {method === 'udp' && (
+              <div className="zone-output-fields zone-power-panel__fields zone-power-panel__fields--udp">
+                <label className="zone-output-field">
+                  <span>Host</span>
+                  <input
+                    type="text"
+                    value={draft.udp?.host ?? ''}
+                    onChange={(event) => setString('udp.host', event.target.value)}
+                    disabled={saving}
+                    placeholder="192.168.1.50"
+                  />
+                </label>
+                <label className="zone-output-field">
+                  <span>Port</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={stringifyNumber(draft.udp?.port)}
+                    onChange={(event) => setNumber('udp.port', event.target.value)}
+                    disabled={saving}
+                  />
+                </label>
+                <label className="zone-output-field">
+                  <span>On payload</span>
+                  <input
+                    type="text"
+                    value={draft.udp?.onPayload ?? ''}
+                    onChange={(event) => setString('udp.onPayload', event.target.value)}
+                    disabled={saving}
+                    placeholder="ON"
+                  />
+                </label>
+                <label className="zone-output-field">
+                  <span>Off payload</span>
+                  <input
+                    type="text"
+                    value={draft.udp?.offPayload ?? ''}
+                    onChange={(event) => setString('udp.offPayload', event.target.value)}
+                    disabled={saving}
+                    placeholder="OFF"
+                  />
+                </label>
+              </div>
+            )}
+
+            {method === 'crelay' && (
+              <div className="zone-output-fields zone-power-panel__fields zone-power-panel__fields--crelay">
+                <label className="zone-output-field">
+                  <span>Serial</span>
+                  <input
+                    type="text"
+                    value={draft.crelay?.serial ?? ''}
+                    onChange={(event) => setString('crelay.serial', event.target.value)}
+                    disabled={saving}
+                    placeholder="/dev/ttyUSB0"
+                  />
+                </label>
+                <label className="zone-output-field">
+                  <span>Relay</span>
+                  <input
+                    type="text"
+                    value={draft.crelay?.relay ?? ''}
+                    onChange={(event) => setString('crelay.relay', event.target.value)}
+                    disabled={saving}
+                    placeholder="1"
+                  />
+                </label>
+              </div>
+            )}
+          </section>
+        </>
+      )}
 
       <div className="zone-output-modal__footer">
         <button type="button" className="secondary" onClick={onCancel} disabled={saving}>
@@ -3185,18 +3197,25 @@ function ZonePowerManagerSection({
 
 function detectPowerMethod(
   config: ZonePowerManagerConfig | null | undefined,
-): 'gpio' | 'url' | 'udp' | 'crelay' {
+): 'disabled' | 'gpio' | 'url' | 'udp' | 'crelay' {
+  if (config?.gpio?.enabled) return 'gpio';
   if (config?.url?.enabled) return 'url';
   if (config?.udp?.enabled) return 'udp';
   if (config?.crelay?.enabled) return 'crelay';
-  return 'gpio';
+  return 'disabled';
 }
 
 function clonePowerManager(config: ZonePowerManagerConfig | null | undefined): ZonePowerManagerConfig {
+  const withDefault = (value: unknown, fallback: number): number | string =>
+    typeof value === 'number' && Number.isFinite(value)
+      ? value
+      : typeof value === 'string'
+        ? value
+        : fallback;
   return {
-    enabled: config?.enabled !== false,
-    onDelayMs: config?.onDelayMs,
-    offDelayMs: config?.offDelayMs,
+    playbackPreDelayMs: withDefault(config?.playbackPreDelayMs, 0) as any,
+    onDelayMs: withDefault(config?.onDelayMs, 0) as any,
+    offDelayMs: withDefault(config?.offDelayMs, 300000) as any,
     gpio: { ...(config?.gpio ?? {}) },
     url: { ...(config?.url ?? {}) },
     udp: { ...(config?.udp ?? {}) },
@@ -3223,18 +3242,24 @@ function setDraftValue(prev: ZonePowerManagerConfig, path: string, raw: string |
   return next;
 }
 
-function stringifyNumber(value: number | undefined): string {
-  return typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
+function stringifyNumber(value: unknown): string {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  if (typeof value === 'string') {
+    return value;
+  }
+  return '';
 }
 
 function normalizePowerManagerForSave(
   config: ZonePowerManagerConfig | null | undefined,
 ): ZonePowerManagerConfig | null {
-  if (!config || config.enabled === false) {
+  if (!config) {
     return null;
   }
   const normalized: ZonePowerManagerConfig = {
-    enabled: config.enabled !== false,
+    playbackPreDelayMs: toOptionalNumber(config.playbackPreDelayMs),
     onDelayMs: toOptionalNumber(config.onDelayMs),
     offDelayMs: toOptionalNumber(config.offDelayMs),
   };
@@ -3285,7 +3310,11 @@ function normalizePowerManagerForSave(
   }
 
   const hasAnyAction = Boolean(normalized.gpio || normalized.url || normalized.udp || normalized.crelay);
-  if (!hasAnyAction) {
+  const hasGlobalTiming =
+    (typeof normalized.playbackPreDelayMs === 'number' && normalized.playbackPreDelayMs > 0) ||
+    (typeof normalized.onDelayMs === 'number' && normalized.onDelayMs > 0) ||
+    (typeof normalized.offDelayMs === 'number' && normalized.offDelayMs > 0);
+  if (!hasAnyAction && !hasGlobalTiming) {
     return null;
   }
   return normalized;
@@ -3316,17 +3345,24 @@ function trimOrUndefined(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function describePowerManager(powerManager: ZonePowerManagerConfig | null | undefined): string {
-  if (!powerManager || powerManager.enabled === false) {
-    return 'Disabled';
+function describePowerManager(
+  powerManager: ZonePowerManagerConfig | null | undefined,
+  currentPowerState?: 'on' | 'off',
+): string {
+  const runtimeState = currentPowerState === 'on' ? 'on' : 'off';
+  if (!powerManager) {
+    return runtimeState;
   }
   const active: string[] = [];
   if (powerManager.gpio?.enabled) active.push('GPIO');
   if (powerManager.url?.enabled) active.push('URL');
   if (powerManager.udp?.enabled) active.push('UDP');
   if (powerManager.crelay?.enabled) active.push('CRelay');
+  if (typeof powerManager.playbackPreDelayMs === 'number' && powerManager.playbackPreDelayMs > 0) {
+    active.push(`Pre-delay ${Math.round(powerManager.playbackPreDelayMs)}ms`);
+  }
   if (active.length < 1) {
-    return 'Disabled';
+    return runtimeState;
   }
   return active.join(' + ');
 }
