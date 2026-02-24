@@ -268,7 +268,7 @@ a:hover {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-size: var(--text-xs);
-  color: rgba(15, 15, 15, 0.55);
+  color: var(--color-faint);
 }
 
 .page-hero__title {
