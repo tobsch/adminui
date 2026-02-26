@@ -1048,16 +1048,9 @@ export default function SetupView(): JSX.Element {
                     <div className="setup-subsection__header">
                       <h4>Groups</h4>
                       <p>
-                        By default, lox-audioserver drops members that do not match the group master output protocol.
-                        This guarantees protocol-level sync.
-                        <br />
-                        <br />
-                        Mixed groups allow members with different protocols, but synced playback is not possible: each
-                        zone plays the stream independently.
-                        <br />
-                        <br />
-                        Even with Mixed Groups enabled, groups still prefer protocol-based sync where possible. A full
-                        Sendspin group will still play in sync.
+                        By default, members that do not match the master output protocol are dropped to keep sync.
+                        Mixed Groups allows different protocols, but zones then play independently (no synced playback).
+                        Even with Mixed Groups enabled, groups still prefer protocol-based sync where possible.
                       </p>
                     </div>
                     <div className="setup-toggle-list">
