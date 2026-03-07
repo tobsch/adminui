@@ -2913,12 +2913,11 @@ function ZonePowerManagerSection({
     await onChange(normalizePowerManagerForSave(clonePowerManager(draft)));
   };
   const methodDescriptions: Record<'gpio' | 'url' | 'udp' | 'crelay', string> = {
-    gpio: 'Toggle a local GPIO pin when zone playback starts/stops.',
+    gpio: 'Toggle a local GPIO line via gpioset using gpiochip + line offset.',
     url: 'Call ON/OFF HTTP endpoints.',
     udp: 'Send ON/OFF payloads to a UDP endpoint.',
-    crelay: 'Switch a CRelay channel via serial device.',
+    crelay: 'Switch a CRelay channel. Serial is optional when only one board is connected.',
   };
-  const gpioDriver = draft.gpio?.driver === 'gpioset' ? 'gpioset' : 'sysfs';
   const setSwitchingMethod = (nextMethod: 'disabled' | 'gpio' | 'url' | 'udp' | 'crelay'): void => {
     setMethod(nextMethod);
     setDraft((prev) => {
@@ -3014,25 +3013,15 @@ function ZonePowerManagerSection({
             {method === 'gpio' && (
               <div className="zone-output-fields zone-power-panel__fields zone-power-panel__fields--gpio">
                 <label className="zone-output-field">
-                  <span>Pin</span>
+                  <span>Line offset</span>
                   <input
                     type="number"
                     min={0}
                     value={stringifyNumber(draft.gpio?.pin)}
                     onChange={(event) => setNumber('gpio.pin', event.target.value)}
                     disabled={saving}
+                    placeholder="22"
                   />
-                </label>
-                <label className="zone-output-field">
-                  <span>Driver</span>
-                  <select
-                    value={draft.gpio?.driver ?? 'sysfs'}
-                    onChange={(event) => setString('gpio.driver', event.target.value)}
-                    disabled={saving}
-                  >
-                    <option value="sysfs">sysfs</option>
-                    <option value="gpioset">gpioset</option>
-                  </select>
                 </label>
                 <label className="zone-output-field">
                   <span>Active high</span>
@@ -3045,42 +3034,20 @@ function ZonePowerManagerSection({
                     <option value="false">false</option>
                   </select>
                 </label>
-                {gpioDriver === 'sysfs' && (
-                  <label className="zone-output-field">
-                    <span>Base path (sysfs)</span>
-                    <input
-                      type="text"
-                      value={draft.gpio?.basePath ?? ''}
-                      onChange={(event) => setString('gpio.basePath', event.target.value)}
-                      disabled={saving}
-                      placeholder="/sys/class/gpio"
-                    />
-                  </label>
-                )}
-                {gpioDriver === 'gpioset' && (
-                  <>
-                    <label className="zone-output-field">
-                      <span>Chip (gpioset)</span>
-                      <input
-                        type="text"
-                        value={draft.gpio?.chip ?? ''}
-                        onChange={(event) => setString('gpio.chip', event.target.value)}
-                        disabled={saving}
-                        placeholder="gpiochip0"
-                      />
-                    </label>
-                    <label className="zone-output-field">
-                      <span>gpioset path</span>
-                      <input
-                        type="text"
-                        value={draft.gpio?.gpiosetPath ?? ''}
-                        onChange={(event) => setString('gpio.gpiosetPath', event.target.value)}
-                        disabled={saving}
-                        placeholder="/usr/bin/gpioset"
-                      />
-                    </label>
-                  </>
-                )}
+                <label className="zone-output-field">
+                  <span>Chip (gpioset)</span>
+                  <input
+                    type="text"
+                    value={draft.gpio?.chip ?? ''}
+                    onChange={(event) => setString('gpio.chip', event.target.value)}
+                    disabled={saving}
+                    placeholder="gpiochip0"
+                  />
+                </label>
+                <p className="zone-power-panel__method-copy">
+                  Example on Raspberry Pi 4: GPIO22 usually means chip <code>gpiochip0</code> and line offset{' '}
+                  <code>22</code>, not the old sysfs global number.
+                </p>
               </div>
             )}
 
@@ -3164,7 +3131,7 @@ function ZonePowerManagerSection({
                     value={draft.crelay?.serial ?? ''}
                     onChange={(event) => setString('crelay.serial', event.target.value)}
                     disabled={saving}
-                    placeholder="/dev/ttyUSB0"
+                    placeholder="optional"
                   />
                 </label>
                 <label className="zone-output-field">
@@ -3269,11 +3236,8 @@ function normalizePowerManagerForSave(
     normalized.gpio = {
       enabled: true,
       pin: toOptionalNumber(gpio.pin),
-      driver: gpio.driver,
       activeHigh: gpio.activeHigh,
-      basePath: trimOrUndefined(gpio.basePath),
       chip: trimOrUndefined(gpio.chip),
-      gpiosetPath: trimOrUndefined(gpio.gpiosetPath),
     };
   }
 
