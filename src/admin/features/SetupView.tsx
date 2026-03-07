@@ -1065,7 +1065,7 @@ export default function SetupView(): JSX.Element {
                             setMixedGroupEnabled(next);
                             setGroupsSaving(true);
                             try {
-                              await updateGroupsConfig(next);
+                              await updateGroupsConfig({ mixedGroupEnabled: next });
                               const fresh = (await getConfig()) as SetupConfig;
                               setData(fresh);
                             } catch (err) {

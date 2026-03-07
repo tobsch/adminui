@@ -1,5 +1,6 @@
 import { API_BASE } from '../config/apiConfig';
 import { requestJson, requestOk } from './http';
+import type { PowerGroupConfig } from '@/domain/config/types';
 
 export async function getConfig(): Promise<unknown> {
   return requestJson(`${API_BASE}/config`, {
@@ -50,11 +51,14 @@ export async function updateAudioServerIp(ip: string): Promise<void> {
   });
 }
 
-export async function updateGroupsConfig(mixedGroupEnabled: boolean): Promise<void> {
+export async function updateGroupsConfig(payload: {
+  mixedGroupEnabled?: boolean;
+  powerGroups?: PowerGroupConfig[];
+}): Promise<void> {
   await requestOk(`${API_BASE}/config/groups`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mixedGroupEnabled }),
+    body: JSON.stringify(payload),
     errorMessage: 'Failed to update groups config',
   });
 }

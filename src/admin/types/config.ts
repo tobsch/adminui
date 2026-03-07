@@ -1,3 +1,5 @@
+import type { PowerGroupConfig } from '@/domain/config/types';
+
 export type AudioServerExtension = {
   mac?: string;
   name?: string;
@@ -37,6 +39,7 @@ export type RootConfig = {
   system?: SystemConfig;
   groups?: {
     mixedGroupEnabled?: boolean;
+    powerGroups?: PowerGroupConfig[];
   };
   zones?: unknown[];
   content?: ContentConfig;

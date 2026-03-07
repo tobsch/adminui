@@ -1,6 +1,6 @@
 import React from 'react';
 import './ZonesView.css';
-import { getConfig } from '../services/setupApi';
+import { getConfig, updateGroupsConfig } from '../services/setupApi';
 import { fetchZoneStates, updateZones, type ZonePlaybackState } from '../services/zonesApi';
 import { useGlobalAlert } from '../components/GlobalAlert';
 import { useConfirm } from '../components/ConfirmDialog';
@@ -26,6 +26,7 @@ import {
   type SpotifyDevice,
 } from '../services/transportsApi';
 import type {
+  PowerGroupConfig,
   ZoneInputConfig,
   ZonePowerManagerConfig,
   ZoneStateConfig,
@@ -79,6 +80,9 @@ interface ConfigResponse {
       spotify?: { enabled?: boolean };
       bluetooth?: { enabled?: boolean };
     };
+    groups?: {
+      powerGroups?: PowerGroupConfig[];
+    };
     zones?: Zone[];
   };
 }
@@ -122,6 +126,7 @@ export default function ZonesView(): JSX.Element {
     spotifyEnabled: true,
     bluetoothEnabled: true,
   });
+  const [powerGroups, setPowerGroups] = React.useState<PowerGroupConfig[]>([]);
   const [zoneStateMap, setZoneStateMap] = React.useState<Record<number, ZonePlaybackState>>({});
   const { push: pushAlert } = useGlobalAlert();
   const { confirm } = useConfirm();
@@ -154,6 +159,7 @@ export default function ZonesView(): JSX.Element {
         spotifyEnabled: inputs.spotify?.enabled !== false,
         bluetoothEnabled: inputs.bluetooth?.enabled !== false,
       });
+      setPowerGroups(Array.isArray(data.config?.groups?.powerGroups) ? data.config?.groups?.powerGroups : []);
       setTransportDefinitions(definitions);
       setZoneStateMap(states?.map ?? {});
       const sanitizedZones = rawZones.map((zone) => {
@@ -588,6 +594,25 @@ export default function ZonesView(): JSX.Element {
         tone: 'error',
         title: 'Update failed',
         message: `Failed to update power management: ${String(err)}`,
+      });
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handlePowerGroupsSave(groups: PowerGroupConfig[]): Promise<boolean> {
+    setSaving(true);
+    try {
+      const normalized = normalizePowerGroupsForSave(groups);
+      await updateGroupsConfig({ powerGroups: normalized });
+      setPowerGroups(normalized);
+      return true;
+    } catch (err) {
+      pushAlert({
+        tone: 'error',
+        title: 'Update failed',
+        message: `Failed to update shared power groups: ${String(err)}`,
       });
       return false;
     } finally {
@@ -1196,19 +1221,25 @@ export default function ZonesView(): JSX.Element {
                   </div>
                 </div>
                 <div className="zone-detail-stack">
-                  <p className="zone-detail-text muted">
-                    Configure optional power actions per zone. ON runs when playback starts, OFF runs when playback
-                    pauses or stops. You can also delay stream start so amps/speakers can wake up first.
-                  </p>
+                  <div className="zone-power-hero">
+                    <p className="zone-power-hero__eyebrow">Power orchestration</p>
+                    <p className="zone-power-hero__copy">
+                      Configure local switching for this zone, or link it to a shared amp/PSU group. ON runs when
+                      playback starts. OFF runs when playback pauses or stops. Shared groups switch immediately;
+                      wake-up delay stays per zone.
+                    </p>
+                  </div>
                 </div>
                 <ZonePowerManagerSection
                   zone={activeZoneInfo.zone}
                   config={activeZoneInfo.zone.powerManager}
+                  powerGroups={powerGroups}
                   saving={saving}
                   onChange={async (powerManager) => {
                     const ok = await handlePowerManagerChange(activeZoneInfo.zone.id, powerManager);
                     if (ok) closeZoneModal();
                   }}
+                  onSavePowerGroups={handlePowerGroupsSave}
                   onCancel={closeZoneModal}
                 />
               </section>
@@ -1313,8 +1344,10 @@ type ZoneSpotifyOffloadProps = {
 type ZonePowerManagerProps = {
   zone: Zone;
   config: ZonePowerManagerConfig | null | undefined;
+  powerGroups: PowerGroupConfig[];
   saving: boolean;
   onChange: (config: ZonePowerManagerConfig | null) => void | Promise<void>;
+  onSavePowerGroups: (groups: PowerGroupConfig[]) => Promise<boolean>;
   onCancel: () => void;
 };
 
@@ -2885,19 +2918,29 @@ function ZoneSpotifyOffloadSection({
 function ZonePowerManagerSection({
   zone,
   config,
+  powerGroups,
   saving,
   onChange,
+  onSavePowerGroups,
   onCancel,
 }: ZonePowerManagerProps): JSX.Element {
   const [draft, setDraft] = React.useState<ZonePowerManagerConfig>(() => clonePowerManager(config));
+  const [groupDrafts, setGroupDrafts] = React.useState<PowerGroupConfig[]>(() => clonePowerGroups(powerGroups));
+  const [editingGroupId, setEditingGroupId] = React.useState<string | null>(null);
   const [method, setMethod] = React.useState<'disabled' | 'gpio' | 'url' | 'udp' | 'crelay'>(() =>
     detectPowerMethod(config),
   );
+  const selectedPowerGroup = powerGroups.find((group) => group.id === (draft.powerGroupId ?? '').trim()) ?? null;
+  const editingGroup = groupDrafts.find((group) => group.id === editingGroupId) ?? null;
 
   React.useEffect(() => {
     setDraft(clonePowerManager(config));
     setMethod(detectPowerMethod(config));
   }, [config, zone.id]);
+
+  React.useEffect(() => {
+    setGroupDrafts(clonePowerGroups(powerGroups));
+  }, [powerGroups]);
 
   const setBool = (path: string, value: boolean): void => {
     setDraft((prev) => setDraftValue(prev, path, value));
@@ -2936,13 +2979,126 @@ function ZonePowerManagerSection({
     });
   };
 
+  const startNewGroup = (): void => {
+    const nextIndex = groupDrafts.length + 1;
+    const nextName = `Power group ${nextIndex}`;
+    const nextId = buildPowerGroupId(nextName, groupDrafts);
+    const nextGroup: PowerGroupConfig = {
+      id: nextId,
+      name: nextName,
+      powerManager: {},
+    };
+    setGroupDrafts((prev) => [...prev, nextGroup]);
+    setDraft((prev) => ({ ...prev, powerGroupId: nextId }));
+    setEditingGroupId(nextId);
+  };
+
+  const updateEditingGroup = (nextGroup: PowerGroupConfig): void => {
+    setGroupDrafts((prev) => prev.map((group) => (group.id === editingGroupId ? nextGroup : group)));
+    if ((draft.powerGroupId ?? '').trim() === editingGroupId) {
+      setDraft((prev) => ({ ...prev, powerGroupId: nextGroup.id ?? '' }));
+      setEditingGroupId(nextGroup.id ?? null);
+    }
+  };
+
+  const removeEditingGroup = async (): Promise<void> => {
+    if (!editingGroupId) return;
+    const removedGroupId = editingGroupId;
+    const nextGroups = groupDrafts.filter((group) => group.id !== removedGroupId);
+    const ok = await onSavePowerGroups(nextGroups);
+    if (!ok) {
+      return;
+    }
+    setGroupDrafts(nextGroups);
+    if ((draft.powerGroupId ?? '').trim() === removedGroupId) {
+      setDraft((prev) => ({ ...prev, powerGroupId: '' }));
+    }
+    setEditingGroupId(null);
+  };
+
+  const saveGroups = async (): Promise<void> => {
+    const ok = await onSavePowerGroups(groupDrafts);
+    if (ok) {
+      const currentGroupId = (draft.powerGroupId ?? '').trim();
+      setEditingGroupId(currentGroupId || null);
+    }
+  };
+
   return (
     <div className="zone-power-manager">
       <section className="zone-power-panel">
         <div className="zone-power-panel__header">
           <div>
-            <p className="zone-power-panel__title">Global</p>
-            <p className="zone-power-panel__subtitle">Playback behavior independent of switching method.</p>
+            <p className="zone-power-panel__eyebrow">Shared power</p>
+            <p className="zone-power-panel__title">Shared amp / PSU group</p>
+            <p className="zone-power-panel__subtitle">Use this only when multiple zones depend on the same power relay or supply.</p>
+          </div>
+        </div>
+        <div className="zone-output-fields zone-power-panel__fields zone-power-panel__fields--shared">
+          <label className="zone-output-field">
+            <span>Shared power group</span>
+            <div className="zone-power-group-row">
+              <select
+                value={draft.powerGroupId ?? ''}
+                onChange={(event) => {
+                  setString('powerGroupId', event.target.value);
+                  setEditingGroupId(null);
+                }}
+                disabled={saving}
+              >
+                <option value="">None</option>
+                {powerGroups.map((group) => (
+                  <option key={group.id} value={group.id}>
+                    {group.name?.trim() || group.id}
+                  </option>
+                ))}
+              </select>
+              <div className="zone-power-group-row__actions">
+                <button type="button" className="btn btn--secondary btn--compact" onClick={startNewGroup} disabled={saving}>
+                  New
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--compact"
+                  onClick={() => setEditingGroupId((draft.powerGroupId ?? '').trim() || null)}
+                  disabled={saving || !(draft.powerGroupId ?? '').trim()}
+                >
+                  Edit
+                </button>
+              </div>
+            </div>
+          </label>
+        </div>
+        <p className="zone-power-panel__method-copy">
+          Current group: <strong>{selectedPowerGroup?.name?.trim() || selectedPowerGroup?.id || 'None'}</strong>
+        </p>
+      </section>
+
+      {editingGroup ? (
+        <section className="zone-power-panel zone-power-panel--embedded">
+          <div className="zone-power-panel__header">
+            <div>
+              <p className="zone-power-panel__eyebrow">Shared group</p>
+              <p className="zone-power-panel__title">Edit shared group</p>
+              <p className="zone-power-panel__subtitle">This updates the global group used by linked zones.</p>
+            </div>
+          </div>
+          <PowerGroupEditorCard
+            group={editingGroup}
+            saving={saving}
+            onChange={updateEditingGroup}
+            onRemove={() => void removeEditingGroup()}
+            onSave={() => void saveGroups()}
+          />
+        </section>
+      ) : null}
+
+      <section className="zone-power-panel zone-power-panel--accent">
+        <div className="zone-power-panel__header">
+          <div>
+            <p className="zone-power-panel__eyebrow">Zone-local power</p>
+            <p className="zone-power-panel__title">Local timing & action</p>
+            <p className="zone-power-panel__subtitle">Keep zone-specific wake-up timing here, plus any optional local trigger.</p>
           </div>
         </div>
         <div className="zone-output-fields zone-power-panel__fields zone-power-panel__fields--general">
@@ -2996,19 +3152,10 @@ function ZonePowerManagerSection({
             </select>
           </label>
         </div>
-      </section>
-
-      {method !== 'disabled' && (
-        <>
-          <section className="zone-power-panel">
-            <div className="zone-power-panel__header">
-              <div>
-                <p className="zone-power-panel__title">Actions</p>
-                <p className="zone-power-panel__subtitle">Optional switch method configuration.</p>
-              </div>
-            </div>
+        {method !== 'disabled' ? (
+          <>
             <p className="zone-power-panel__method-copy">
-              {method !== 'disabled' ? methodDescriptions[method] : ''}
+              {methodDescriptions[method]}
             </p>
             {method === 'gpio' && (
               <div className="zone-output-fields zone-power-panel__fields zone-power-panel__fields--gpio">
@@ -3146,9 +3293,13 @@ function ZonePowerManagerSection({
                 </label>
               </div>
             )}
-          </section>
-        </>
-      )}
+          </>
+        ) : (
+          <p className="zone-power-panel__method-copy">
+            No local relay configured. This zone can still use a shared power group and playback pre-delay.
+          </p>
+        )}
+      </section>
 
       <div className="zone-output-modal__footer">
         <button type="button" className="secondary" onClick={onCancel} disabled={saving}>
@@ -3160,6 +3311,412 @@ function ZonePowerManagerSection({
       </div>
     </div>
   );
+}
+
+type PowerGroupEditorCardProps = {
+  group: PowerGroupConfig;
+  saving: boolean;
+  onChange: (group: PowerGroupConfig) => void;
+  onRemove: () => void;
+  onSave: () => void;
+};
+
+function PowerGroupEditorCard({
+  group,
+  saving,
+  onChange,
+  onRemove,
+  onSave,
+}: PowerGroupEditorCardProps): JSX.Element {
+  const draft = React.useMemo(() => clonePowerGroup(group), [group]);
+  const method = detectPowerMethod(group.powerManager ?? null);
+
+  const updateGroup = (patch: Partial<PowerGroupConfig>): void => {
+    onChange({
+      ...draft,
+      ...patch,
+    });
+  };
+
+  const updatePowerManager = (patch: Partial<ZonePowerManagerConfig>): void => {
+    onChange({
+      ...draft,
+      powerManager: {
+        ...(draft.powerManager ?? {}),
+        ...patch,
+      },
+    });
+  };
+
+  const setMethod = (nextMethod: 'disabled' | 'gpio' | 'url' | 'udp' | 'crelay'): void => {
+    const next = cloneGroupPowerManager(draft.powerManager ?? null);
+    next.gpio = { ...(next.gpio ?? {}), enabled: false };
+    next.url = { ...(next.url ?? {}), enabled: false };
+    next.udp = { ...(next.udp ?? {}), enabled: false };
+    next.crelay = { ...(next.crelay ?? {}), enabled: false };
+    if (nextMethod !== 'disabled') {
+      (next as any)[nextMethod] = {
+        ...((next as any)[nextMethod] ?? {}),
+        enabled: true,
+      };
+    }
+    updateGroup({ powerManager: next });
+  };
+
+  return (
+    <div className="zone-power-group-editor">
+      <div className="zone-power-group-editor__grid">
+        <label className="zone-output-field">
+          <span>Name</span>
+          <input
+            type="text"
+            value={draft.name ?? ''}
+            onChange={(event) => updateGroup({ name: event.target.value })}
+            disabled={saving}
+            placeholder="Main PSU"
+          />
+        </label>
+        <label className="zone-output-field">
+          <span>Switching method</span>
+          <select
+            className="zone-power-switching-select"
+            value={method}
+            onChange={(event) => setMethod(event.target.value as any)}
+            disabled={saving}
+          >
+            <option value="disabled">Disabled</option>
+            <option value="gpio">GPIO</option>
+            <option value="url">URL</option>
+            <option value="udp">UDP</option>
+            <option value="crelay">CRelay</option>
+          </select>
+        </label>
+      </div>
+
+      {method === 'gpio' && (
+        <div className="zone-power-group-editor__grid zone-power-group-editor__grid--gpio">
+          <label className="zone-output-field">
+            <span>Line offset</span>
+            <input
+              type="number"
+              min={0}
+              value={stringifyNumber(draft.powerManager?.gpio?.pin)}
+              onChange={(event) =>
+                updatePowerManager({
+                  gpio: {
+                    ...(draft.powerManager?.gpio ?? {}),
+                    enabled: true,
+                    pin: event.target.value as any,
+                  },
+                })
+              }
+              disabled={saving}
+            />
+          </label>
+          <label className="zone-output-field">
+            <span>Chip</span>
+            <input
+              type="text"
+              value={draft.powerManager?.gpio?.chip ?? ''}
+              onChange={(event) =>
+                updatePowerManager({
+                  gpio: {
+                    ...(draft.powerManager?.gpio ?? {}),
+                    enabled: true,
+                    chip: event.target.value,
+                  },
+                })
+              }
+              disabled={saving}
+              placeholder="gpiochip0"
+            />
+          </label>
+          <label className="zone-output-field">
+            <span>Active high</span>
+            <select
+              className="zone-power-switching-select"
+              value={draft.powerManager?.gpio?.activeHigh === false ? 'false' : 'true'}
+              onChange={(event) =>
+                updatePowerManager({
+                  gpio: {
+                    ...(draft.powerManager?.gpio ?? {}),
+                    enabled: true,
+                    activeHigh: event.target.value !== 'false',
+                  },
+                })
+              }
+              disabled={saving}
+            >
+              <option value="true">true</option>
+              <option value="false">false</option>
+            </select>
+          </label>
+        </div>
+      )}
+
+      {method === 'url' && (
+        <div className="zone-power-group-editor__grid">
+          <label className="zone-output-field">
+            <span>On URL</span>
+            <input
+              type="text"
+              value={draft.powerManager?.url?.onUrl ?? ''}
+              onChange={(event) =>
+                updatePowerManager({
+                  url: {
+                    ...(draft.powerManager?.url ?? {}),
+                    enabled: true,
+                    onUrl: event.target.value,
+                  },
+                })
+              }
+              disabled={saving}
+            />
+          </label>
+          <label className="zone-output-field">
+            <span>Off URL</span>
+            <input
+              type="text"
+              value={draft.powerManager?.url?.offUrl ?? ''}
+              onChange={(event) =>
+                updatePowerManager({
+                  url: {
+                    ...(draft.powerManager?.url ?? {}),
+                    enabled: true,
+                    offUrl: event.target.value,
+                  },
+                })
+              }
+              disabled={saving}
+            />
+          </label>
+        </div>
+      )}
+
+      {method === 'udp' && (
+        <div className="zone-power-group-editor__grid">
+          <label className="zone-output-field">
+            <span>Host</span>
+            <input
+              type="text"
+              value={draft.powerManager?.udp?.host ?? ''}
+              onChange={(event) =>
+                updatePowerManager({
+                  udp: {
+                    ...(draft.powerManager?.udp ?? {}),
+                    enabled: true,
+                    host: event.target.value,
+                  },
+                })
+              }
+              disabled={saving}
+            />
+          </label>
+          <label className="zone-output-field">
+            <span>Port</span>
+            <input
+              type="number"
+              min={1}
+              max={65535}
+              value={stringifyNumber(draft.powerManager?.udp?.port)}
+              onChange={(event) =>
+                updatePowerManager({
+                  udp: {
+                    ...(draft.powerManager?.udp ?? {}),
+                    enabled: true,
+                    port: event.target.value as any,
+                  },
+                })
+              }
+              disabled={saving}
+            />
+          </label>
+          <label className="zone-output-field">
+            <span>On payload</span>
+            <input
+              type="text"
+              value={draft.powerManager?.udp?.onPayload ?? ''}
+              onChange={(event) =>
+                updatePowerManager({
+                  udp: {
+                    ...(draft.powerManager?.udp ?? {}),
+                    enabled: true,
+                    onPayload: event.target.value,
+                  },
+                })
+              }
+              disabled={saving}
+            />
+          </label>
+          <label className="zone-output-field">
+            <span>Off payload</span>
+            <input
+              type="text"
+              value={draft.powerManager?.udp?.offPayload ?? ''}
+              onChange={(event) =>
+                updatePowerManager({
+                  udp: {
+                    ...(draft.powerManager?.udp ?? {}),
+                    enabled: true,
+                    offPayload: event.target.value,
+                  },
+                })
+              }
+              disabled={saving}
+            />
+          </label>
+        </div>
+      )}
+
+      {method === 'crelay' && (
+        <div className="zone-power-group-editor__grid">
+          <label className="zone-output-field">
+            <span>Serial</span>
+            <input
+              type="text"
+              value={draft.powerManager?.crelay?.serial ?? ''}
+              onChange={(event) =>
+                updatePowerManager({
+                  crelay: {
+                    ...(draft.powerManager?.crelay ?? {}),
+                    enabled: true,
+                    serial: event.target.value,
+                  },
+                })
+              }
+              disabled={saving}
+            />
+          </label>
+          <label className="zone-output-field">
+            <span>Relay</span>
+            <input
+              type="text"
+              value={draft.powerManager?.crelay?.relay ?? ''}
+              onChange={(event) =>
+                updatePowerManager({
+                  crelay: {
+                    ...(draft.powerManager?.crelay ?? {}),
+                    enabled: true,
+                    relay: event.target.value,
+                  },
+                })
+              }
+              disabled={saving}
+            />
+          </label>
+        </div>
+      )}
+
+      <div className="zone-power-group-editor__actions">
+        <button type="button" className="btn btn--danger btn--compact" onClick={onRemove} disabled={saving}>
+          Remove group
+        </button>
+        <button type="button" className="btn btn--primary btn--compact" onClick={onSave} disabled={saving}>
+          Save group
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function clonePowerGroup(group: PowerGroupConfig): PowerGroupConfig {
+  return {
+    id: group.id ?? '',
+    name: group.name ?? '',
+    powerManager: cloneGroupPowerManager(group.powerManager ?? null),
+  };
+}
+
+function clonePowerGroups(groups: PowerGroupConfig[] | null | undefined): PowerGroupConfig[] {
+  return Array.isArray(groups) ? groups.map((group) => clonePowerGroup(group)) : [];
+}
+
+function cloneGroupPowerManager(config: ZonePowerManagerConfig | null | undefined): ZonePowerManagerConfig {
+  return {
+    gpio: { ...(config?.gpio ?? {}) },
+    url: { ...(config?.url ?? {}) },
+    udp: { ...(config?.udp ?? {}) },
+    crelay: { ...(config?.crelay ?? {}) },
+  };
+}
+
+function normalizePowerGroupsForSave(groups: PowerGroupConfig[]): PowerGroupConfig[] {
+  return groups
+    .map((group) => {
+      const id = typeof group.id === 'string' ? group.id.trim() : '';
+      if (!id) return null;
+      const normalizedPowerManager = normalizeGroupPowerManagerForSave(group.powerManager ?? null);
+      return {
+        id,
+        name: typeof group.name === 'string' && group.name.trim() ? group.name.trim() : undefined,
+        powerManager: normalizedPowerManager,
+      } satisfies PowerGroupConfig;
+    })
+    .filter((group): group is PowerGroupConfig => Boolean(group));
+}
+
+function normalizeGroupPowerManagerForSave(
+  config: ZonePowerManagerConfig | null | undefined,
+): ZonePowerManagerConfig | null {
+  if (!config) return null;
+  const normalized: ZonePowerManagerConfig = {};
+  if (config.gpio?.enabled === true) {
+    normalized.gpio = {
+      enabled: true,
+      pin: toOptionalNumber(config.gpio.pin),
+      chip: trimOrUndefined(config.gpio.chip),
+      activeHigh: config.gpio.activeHigh,
+    };
+  }
+  if (config.url?.enabled === true) {
+    normalized.url = {
+      enabled: true,
+      onUrl: trimOrUndefined(config.url.onUrl),
+      offUrl: trimOrUndefined(config.url.offUrl),
+    };
+  }
+  if (config.udp?.enabled === true) {
+    normalized.udp = {
+      enabled: true,
+      host: trimOrUndefined(config.udp.host),
+      port: toOptionalNumber(config.udp.port),
+      onPayload: trimOrUndefined(config.udp.onPayload),
+      offPayload: trimOrUndefined(config.udp.offPayload),
+    };
+  }
+  if (config.crelay?.enabled === true) {
+    normalized.crelay = {
+      enabled: true,
+      serial: trimOrUndefined(config.crelay.serial),
+      relay: trimOrUndefined(config.crelay.relay),
+    };
+  }
+  if (!normalized.gpio && !normalized.url && !normalized.udp && !normalized.crelay) {
+    return null;
+  }
+  return normalized;
+}
+
+function buildPowerGroupId(name: string, groups: PowerGroupConfig[]): string {
+  const base =
+    name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'power-group';
+  const used = new Set(
+    groups
+      .map((group) => (typeof group.id === 'string' ? group.id.trim().toLowerCase() : ''))
+      .filter(Boolean),
+  );
+  if (!used.has(base)) {
+    return base;
+  }
+  let suffix = 2;
+  while (used.has(`${base}-${suffix}`)) {
+    suffix += 1;
+  }
+  return `${base}-${suffix}`;
 }
 
 function detectPowerMethod(
@@ -3180,6 +3737,7 @@ function clonePowerManager(config: ZonePowerManagerConfig | null | undefined): Z
         ? value
         : fallback;
   return {
+    powerGroupId: typeof config?.powerGroupId === 'string' ? config.powerGroupId : '',
     playbackPreDelayMs: withDefault(config?.playbackPreDelayMs, 0) as any,
     onDelayMs: withDefault(config?.onDelayMs, 0) as any,
     offDelayMs: withDefault(config?.offDelayMs, 300000) as any,
@@ -3226,6 +3784,7 @@ function normalizePowerManagerForSave(
     return null;
   }
   const normalized: ZonePowerManagerConfig = {
+    powerGroupId: trimOrUndefined(config.powerGroupId),
     playbackPreDelayMs: toOptionalNumber(config.playbackPreDelayMs),
     onDelayMs: toOptionalNumber(config.onDelayMs),
     offDelayMs: toOptionalNumber(config.offDelayMs),
@@ -3275,6 +3834,7 @@ function normalizePowerManagerForSave(
 
   const hasAnyAction = Boolean(normalized.gpio || normalized.url || normalized.udp || normalized.crelay);
   const hasGlobalTiming =
+    Boolean(normalized.powerGroupId) ||
     (typeof normalized.playbackPreDelayMs === 'number' && normalized.playbackPreDelayMs > 0) ||
     (typeof normalized.onDelayMs === 'number' && normalized.onDelayMs > 0) ||
     (typeof normalized.offDelayMs === 'number' && normalized.offDelayMs > 0);
@@ -3322,6 +3882,7 @@ function describePowerManager(
   if (powerManager.url?.enabled) active.push('URL');
   if (powerManager.udp?.enabled) active.push('UDP');
   if (powerManager.crelay?.enabled) active.push('CRelay');
+  if (powerManager.powerGroupId?.trim()) active.push(`Group ${powerManager.powerGroupId.trim()}`);
   if (typeof powerManager.playbackPreDelayMs === 'number' && powerManager.playbackPreDelayMs > 0) {
     active.push(`Pre-delay ${Math.round(powerManager.playbackPreDelayMs)}ms`);
   }
