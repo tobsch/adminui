@@ -3391,6 +3391,21 @@ function PowerGroupEditorCard({
             <option value="crelay">CRelay</option>
           </select>
         </label>
+        <label className="zone-output-field">
+          <span>Off delay (ms)</span>
+          <input
+            type="number"
+            min={0}
+            value={stringifyNumber(draft.powerManager?.offDelayMs)}
+            onChange={(event) =>
+              updatePowerManager({
+                offDelayMs: event.target.value as any,
+              })
+            }
+            disabled={saving}
+            placeholder="300000"
+          />
+        </label>
       </div>
 
       {method === 'gpio' && (
@@ -3633,6 +3648,12 @@ function clonePowerGroups(groups: PowerGroupConfig[] | null | undefined): PowerG
 
 function cloneGroupPowerManager(config: ZonePowerManagerConfig | null | undefined): ZonePowerManagerConfig {
   return {
+    offDelayMs:
+      typeof config?.offDelayMs === 'number' && Number.isFinite(config.offDelayMs)
+        ? config.offDelayMs
+        : typeof config?.offDelayMs === 'string'
+          ? config.offDelayMs
+          : 300000,
     gpio: { ...(config?.gpio ?? {}) },
     url: { ...(config?.url ?? {}) },
     udp: { ...(config?.udp ?? {}) },
@@ -3659,7 +3680,9 @@ function normalizeGroupPowerManagerForSave(
   config: ZonePowerManagerConfig | null | undefined,
 ): ZonePowerManagerConfig | null {
   if (!config) return null;
-  const normalized: ZonePowerManagerConfig = {};
+  const normalized: ZonePowerManagerConfig = {
+    offDelayMs: toOptionalNumber(config.offDelayMs),
+  };
   if (config.gpio?.enabled === true) {
     normalized.gpio = {
       enabled: true,
