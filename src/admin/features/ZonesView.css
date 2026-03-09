@@ -2058,8 +2058,10 @@
 }
 
 .zones-modal--output .zones-modal__body {
-  /* Keep the overall modal fixed; only the discovered list should scroll. */
-  overflow: hidden;
+  /* Allow long output editor forms to scroll while nested discovery lists keep their own scroll region. */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .zones-modal-close {
