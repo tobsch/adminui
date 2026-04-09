@@ -9,6 +9,7 @@ import {
   updateAdminUi,
   updateAudioServerIp,
   updateAudioServerMacId,
+  updateAuthEnabled,
   updateComponentPackage,
   updateGroupsConfig,
 } from '../services/setupApi';
@@ -73,6 +74,7 @@ export default function SetupView(): JSX.Element {
   const [macModalOpen, setMacModalOpen] = React.useState(false);
   const [mixedGroupEnabled, setMixedGroupEnabled] = React.useState(true);
   const [groupsSaving, setGroupsSaving] = React.useState(false);
+  const [authSaving, setAuthSaving] = React.useState(false);
   const [latestCoreRelease, setLatestCoreRelease] = React.useState<string | null>(null);
   const [latestCorePrerelease, setLatestCorePrerelease] = React.useState<string | null>(null);
   const [latestUiRelease, setLatestUiRelease] = React.useState<string | null>(null);
@@ -424,6 +426,7 @@ export default function SetupView(): JSX.Element {
       : 0;
   const contentConfig = cfg.content ?? {};
   const inputsConfig = cfg.inputs ?? {};
+  const authEnabled = audioserver.authEnabled !== false;
   const airplayEnabled = Boolean(inputsConfig.airplay?.enabled ?? false);
   const spotifyEnabled = Boolean(inputsConfig.spotify?.enabled ?? false);
   const bluetoothEnabled = Boolean(inputsConfig.bluetooth?.enabled ?? false);
@@ -989,6 +992,35 @@ export default function SetupView(): JSX.Element {
                   <h3>AudioServer config</h3>
                 </header>
                 <div className="setup-config-grid">
+                  <div className="setup-subsection">
+                    <div className="setup-subsection__header">
+                      <h4>Authentication</h4>
+                      <p>Require login to access the admin interface. Only applies when the AudioServer is paired.</p>
+                    </div>
+                    <div className="setup-toggle-list">
+                      <label className="setup-toggle">
+                        <span className="setup-toggle__label">Require password</span>
+                        <input
+                          type="checkbox"
+                          checked={authEnabled}
+                          disabled={authSaving}
+                          onChange={async () => {
+                            setAuthSaving(true);
+                            try {
+                              await updateAuthEnabled(!authEnabled);
+                              const fresh = (await getConfig()) as SetupConfig;
+                              setData(fresh);
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : String(err));
+                            } finally {
+                              setAuthSaving(false);
+                            }
+                          }}
+                        />
+                        <span className="setup-toggle__control" aria-hidden="true" />
+                      </label>
+                    </div>
+                  </div>
                   <div className="setup-subsection">
                     <div className="setup-subsection__header">
                       <h4>Global input config</h4>

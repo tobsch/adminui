@@ -11,6 +11,7 @@ export type AudioServerConfig = {
   uuid?: string;
   macId?: string;
   paired?: boolean;
+  authEnabled?: boolean;
   extensions?: AudioServerExtension[];
 };
 

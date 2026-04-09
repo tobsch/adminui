@@ -51,7 +51,7 @@ export function App(): JSX.Element {
   const [headerScrolled, setHeaderScrolled] = React.useState(false);
   const [forceLogin, setForceLogin] = React.useState(false);
   const isAuthenticated = Boolean(session);
-  const requiresLogin = forceLogin || apiStatus?.paired === true;
+  const requiresLogin = forceLogin || (apiStatus?.paired === true && apiStatus?.authEnabled !== false);
 
   const checkApiStatus = React.useCallback(async (): Promise<StatusResponse | null> => {
     const controller = new AbortController();
