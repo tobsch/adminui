@@ -1004,6 +1004,11 @@
   border-color: color-mix(in srgb, var(--border-strong) 82%, transparent);
 }
 
+:root[data-theme='dark'] .setup-toggle input:checked + .setup-toggle__control {
+  background: linear-gradient(180deg, #16a34a, #15803d);
+  border-color: #15803d;
+}
+
 :root[data-theme='dark'] .setup-toggle input:disabled + .setup-toggle__control {
   background: rgba(246, 246, 246, 0.18);
   border-color: rgba(246, 246, 246, 0.38);
@@ -1271,7 +1276,7 @@
 
 .pairing-step-status.complete {
   background: var(--color-brand);
-  color: #1d232a;
+  color: var(--color-on-brand);
   border-color: var(--color-brand);
 }
 

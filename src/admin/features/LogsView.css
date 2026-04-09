@@ -133,11 +133,11 @@
 }
 
 .logs-status.error {
-  color: #1d232a;
+  color: var(--color-danger);
 }
 
 .logs-status.warning {
-  color: #3a4045;
+  color: var(--color-warning);
 }
 
 .logs-output {
