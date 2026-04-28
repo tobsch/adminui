@@ -13,6 +13,7 @@ export type AudioServerConfig = {
   paired?: boolean;
   authEnabled?: boolean;
   extensions?: AudioServerExtension[];
+  crossfadeSec?: number;
 };
 
 export type SystemConfig = {

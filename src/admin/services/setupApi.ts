@@ -60,6 +60,15 @@ export async function updateAuthEnabled(authEnabled: boolean): Promise<void> {
   });
 }
 
+export async function updateCrossfadeSec(crossfadeSec: number | undefined): Promise<void> {
+  await requestOk(`${API_BASE}/config/system`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ audioserver: { crossfadeSec: crossfadeSec ?? 0 } }),
+    errorMessage: 'Failed to update crossfade setting',
+  });
+}
+
 export async function updateGroupsConfig(payload: {
   mixedGroupEnabled?: boolean;
   powerGroups?: PowerGroupConfig[];

@@ -11,6 +11,7 @@ import {
   updateAudioServerMacId,
   updateAuthEnabled,
   updateComponentPackage,
+  updateCrossfadeSec,
   updateGroupsConfig,
 } from '../services/setupApi';
 import { updateInputsConfig } from '../services/contentApi';
@@ -83,6 +84,8 @@ export default function SetupView(): JSX.Element {
   const [updatesChecking, setUpdatesChecking] = React.useState(false);
   const [updatesCheckedAt, setUpdatesCheckedAt] = React.useState<string | null>(null);
   const [adminUiUpdating, setAdminUiUpdating] = React.useState(false);
+  const [crossfadeDraft, setCrossfadeDraft] = React.useState('');
+  const [crossfadeSaving, setCrossfadeSaving] = React.useState(false);
   const [adminUiUpdatedAt, setAdminUiUpdatedAt] = React.useState<string | null>(null);
   const [adminUiUpdateRelease, setAdminUiUpdateRelease] = React.useState<string | null>(null);
   const [componentUpdatingByName, setComponentUpdatingByName] = React.useState<Record<string, boolean>>({});
@@ -374,6 +377,14 @@ export default function SetupView(): JSX.Element {
       window.dispatchEvent(new Event('lox:open-api-wizard'));
     }
   }, [isPaired, statusLoading]);
+
+  const globalCrossfadeSec = data?.config?.system?.audioserver?.crossfadeSec;
+
+  React.useEffect(() => {
+    setCrossfadeDraft(
+      globalCrossfadeSec != null && globalCrossfadeSec > 0 ? String(globalCrossfadeSec) : '',
+    );
+  }, [globalCrossfadeSec]);
 
   if (loading) {
     return (
@@ -992,6 +1003,44 @@ export default function SetupView(): JSX.Element {
                   <h3>AudioServer config</h3>
                 </header>
                 <div className="setup-config-grid">
+                  <div className="setup-subsection">
+                    <div className="setup-subsection__header">
+                      <h4>Crossfade</h4>
+                      <p>Fade between songs for all zones. Leave empty or 0 to disable.</p>
+                    </div>
+                    <div className="setup-crossfade-row">
+                      <input
+                        type="number"
+                        min={0}
+                        max={30}
+                        step={1}
+                        placeholder="0"
+                        value={crossfadeDraft}
+                        disabled={crossfadeSaving}
+                        onChange={(e) => setCrossfadeDraft(e.target.value)}
+                        onBlur={async () => {
+                          const parsed = crossfadeDraft === '' ? 0 : Number(crossfadeDraft);
+                          const next =
+                            Number.isFinite(parsed) && parsed > 0
+                              ? Math.min(30, Math.round(parsed))
+                              : undefined;
+                          const current = globalCrossfadeSec ?? 0;
+                          if ((next ?? 0) === current) return;
+                          setCrossfadeSaving(true);
+                          try {
+                            await updateCrossfadeSec(next);
+                            const fresh = (await getConfig()) as SetupConfig;
+                            setData(fresh);
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : String(err));
+                          } finally {
+                            setCrossfadeSaving(false);
+                          }
+                        }}
+                      />
+                      <span className="setup-crossfade-unit">s</span>
+                    </div>
+                  </div>
                   <div className="setup-subsection">
                     <div className="setup-subsection__header">
                       <h4>Authentication</h4>

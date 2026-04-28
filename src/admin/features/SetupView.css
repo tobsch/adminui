@@ -1399,3 +1399,21 @@
     width: 100%;
   }
 }
+
+
+/* Crossfade global setting */
+.setup-crossfade-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.setup-crossfade-row input[type='number'] {
+  width: 5rem;
+  text-align: right;
+}
+
+.setup-crossfade-unit {
+  font-size: 0.8125rem;
+  color: var(--color-text-muted, rgba(255, 255, 255, 0.45));
+}
