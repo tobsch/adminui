@@ -127,7 +127,7 @@
   --control-bg: var(--surface-1);
   --control-bg-top: var(--surface-0);
   --z-header: 40;
-  --z-alert: 60;
+  --z-alert: 7000;
   --z-version: 50;
   --z-modal: 5000;
   --z-sticky: 6500;
