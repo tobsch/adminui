@@ -12,6 +12,21 @@ export type ContentUpdatePayload = {
     enabled?: boolean;
     autoScan?: boolean;
   };
+  tts?: {
+    provider?:
+      | { type: 'internal' }
+      | {
+          type: 'loxberry-tts';
+          enabled?: boolean;
+          host?: string;
+          mqttPort?: number;
+          protocol?: 'mqtt' | 'mqtts';
+          username?: string;
+          password?: string;
+          httpBaseUrl?: string;
+        };
+    fallbackToInternal?: boolean;
+  };
 };
 
 export type InputsUpdatePayload = {

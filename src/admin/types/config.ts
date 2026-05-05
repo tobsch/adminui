@@ -28,6 +28,26 @@ export type ContentConfig = {
   radio?: { tuneInUsername?: string | null };
   spotify?: { accounts?: unknown[]; bridges?: unknown[]; clientId?: string | null };
   library?: { enabled?: boolean; autoScan?: boolean };
+  tts?: TtsConfig;
+};
+
+export type TtsProviderConfig =
+  | { type: 'internal' }
+  | {
+      type: 'loxberry-tts';
+      enabled?: boolean;
+      host?: string;
+      mqttPort?: number;
+      protocol?: 'mqtt' | 'mqtts';
+      username?: string;
+      password?: string;
+      clientId?: string;
+      httpBaseUrl?: string;
+    };
+
+export type TtsConfig = {
+  provider?: TtsProviderConfig;
+  fallbackToInternal?: boolean;
 };
 
 export type InputsConfig = {

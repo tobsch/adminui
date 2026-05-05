@@ -14,7 +14,7 @@ import {
   updateCrossfadeSec,
   updateGroupsConfig,
 } from '../services/setupApi';
-import { updateInputsConfig } from '../services/contentApi';
+import { updateContentConfig, updateInputsConfig } from '../services/contentApi';
 import { uploadEventSound } from '../services/eventSoundsApi';
 import { usePolling } from '../hooks/usePolling';
 import { useGlobalAlert } from '../components/GlobalAlert';
@@ -29,6 +29,16 @@ type SetupConfig = {
 };
 
 type SetupTabKey = 'config' | 'system' | 'updates';
+
+type TtsDraft = {
+  type: 'internal' | 'loxberry-tts';
+  host: string;
+  mqttPort: string;
+  protocol: 'mqtt' | 'mqtts';
+  username: string;
+  password: string;
+  fallbackToInternal: boolean;
+};
 
 const COMPONENT_PACKAGES = [
   { name: '@lox-audioserver/node-airplay-sender' },
@@ -54,6 +64,31 @@ async function fileToBase64(file: File): Promise<string> {
     binary += String.fromCharCode(byte);
   });
   return window.btoa(binary);
+}
+
+function buildTtsDraft(config: RootConfig | undefined): TtsDraft {
+  const tts = config?.content?.tts;
+  const provider = tts?.provider;
+  if (provider?.type === 'loxberry-tts') {
+    return {
+      type: 'loxberry-tts',
+      host: provider.host ?? '',
+      mqttPort: provider.mqttPort ? String(provider.mqttPort) : '1883',
+      protocol: provider.protocol === 'mqtts' ? 'mqtts' : 'mqtt',
+      username: provider.username ?? '',
+      password: provider.password ?? '',
+      fallbackToInternal: tts.fallbackToInternal !== false,
+    };
+  }
+  return {
+    type: 'internal',
+    host: '',
+    mqttPort: '1883',
+    protocol: 'mqtt',
+    username: '',
+    password: '',
+    fallbackToInternal: true,
+  };
 }
 
 export default function SetupView(): JSX.Element {
@@ -92,6 +127,9 @@ export default function SetupView(): JSX.Element {
   const [setupTab, setSetupTab] = React.useState<SetupTabKey>('config');
   const [eventSoundUploading, setEventSoundUploading] = React.useState(false);
   const [eventSoundFilename, setEventSoundFilename] = React.useState('');
+  const [ttsDraft, setTtsDraft] = React.useState<TtsDraft>(() => buildTtsDraft(undefined));
+  const [ttsDirty, setTtsDirty] = React.useState(false);
+  const [ttsSaving, setTtsSaving] = React.useState(false);
   const eventSoundInputRef = React.useRef<HTMLInputElement | null>(null);
   const { push: pushAlert } = useGlobalAlert();
   const { confirm } = useConfirm();
@@ -367,6 +405,12 @@ export default function SetupView(): JSX.Element {
     }
   }, [mixedGroupConfigured]);
 
+  React.useEffect(() => {
+    if (!ttsDirty) {
+      setTtsDraft(buildTtsDraft(data?.config));
+    }
+  }, [data?.config, ttsDirty]);
+
   const isPaired = Boolean(status?.paired);
 
   React.useEffect(() => {
@@ -483,6 +527,15 @@ export default function SetupView(): JSX.Element {
   const adminUiUpdatedLabel = adminUiUpdatedAt ? formatTimestamp(adminUiUpdatedAt) ?? adminUiUpdatedAt : null;
   const updatesSummaryTone = !updatesCheckedAt ? 'neutral' : hasUpdates ? 'warn' : 'ok';
   const updatesSummaryLabel = !updatesCheckedAt ? 'Not checked' : hasUpdates ? 'Updates available' : 'Up to date';
+  const ttsMqttPort = Number(ttsDraft.mqttPort);
+  const ttsLoxBerryValid =
+    ttsDraft.type === 'internal' ||
+    (ttsDraft.host.trim().length > 0 &&
+      Number.isInteger(ttsMqttPort) &&
+      ttsMqttPort > 0 &&
+      ttsMqttPort <= 65535);
+  const ttsCurrentProvider = contentConfig.tts?.provider?.type === 'loxberry-tts' ? 'LoxBerry TTS' : 'Internal';
+  const showTtsValidation = ttsDirty && !ttsLoxBerryValid;
 
   const componentRows = COMPONENT_PACKAGES.map((pkg) => {
     const latest = componentLatest[pkg.name] ?? null;
@@ -639,6 +692,52 @@ export default function SetupView(): JSX.Element {
       });
     } finally {
       setEventSoundUploading(false);
+    }
+  }
+
+  async function handleTtsSave(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (ttsSaving || !ttsLoxBerryValid) {
+      return;
+    }
+    setTtsSaving(true);
+    try {
+      await updateContentConfig({
+        tts:
+          ttsDraft.type === 'internal'
+            ? {
+                provider: { type: 'internal' },
+                fallbackToInternal: true,
+              }
+            : {
+                provider: {
+                  type: 'loxberry-tts',
+                  enabled: true,
+                  host: ttsDraft.host.trim(),
+                  mqttPort: ttsMqttPort,
+                  protocol: ttsDraft.protocol,
+                  username: ttsDraft.username.trim() || undefined,
+                  password: ttsDraft.password || undefined,
+                },
+                fallbackToInternal: ttsDraft.fallbackToInternal,
+              },
+      });
+      const fresh = (await getConfig()) as SetupConfig;
+      setData(fresh);
+      setTtsDirty(false);
+      pushAlert({
+        tone: 'success',
+        title: 'TTS settings saved',
+        message: 'Alert engine configuration updated.',
+      });
+    } catch (err) {
+      pushAlert({
+        tone: 'error',
+        title: 'TTS settings failed',
+        message: err instanceof Error ? err.message : 'Failed to save TTS settings',
+      });
+    } finally {
+      setTtsSaving(false);
     }
   }
 
@@ -1276,30 +1375,166 @@ export default function SetupView(): JSX.Element {
                   </div>
                 </header>
                 <div className="setup-system-grid">
-                  <div className="setup-system-panel setup-system-panel--compact card card--pad-sm">
-                    <div className="setup-system-header">
-                      <h4>Text-to-speech</h4>
-                      <p>Select the provider used for spoken alerts and announcements.</p>
+                  <div className="setup-system-panel setup-system-panel--compact setup-system-panel--tts card card--pad-sm">
+                    <div className="setup-system-header setup-tts-header">
+                      <div>
+                        <h4>Text-to-speech</h4>
+                        <p>Provider for spoken alerts and announcements.</p>
+                      </div>
+                      <span className="setup-tts-current">{ttsCurrentProvider}</span>
                     </div>
-                    <div className="setup-form">
-                      <label htmlFor="setup-tts-provider">TTS provider</label>
-                      <select id="setup-tts-provider" className="setup-input-select">
-                        <option value="google">Google TTS</option>
-                      </select>
-                    </div>
-                    <p className="setup-system-copy">
-                      TTS is automatically available for all zones; no extra setup is required.
-                    </p>
-                  </div>
-                  <div className="setup-system-panel setup-system-panel--compact card card--pad-sm">
-                    <div className="setup-system-header">
-                      <h4>Alert timing</h4>
-                      <p>Playback pre-delay is now configured per zone in Zones → Power management.</p>
-                    </div>
-                    <p className="setup-system-copy">
-                      Use <code>powerManager.playbackPreDelayMs</code> on each zone to delay all playback types
-                      (alerts, TTS, music streams) until amps/speakers are ready.
-                    </p>
+                    <form className="setup-form setup-tts-form" onSubmit={(event) => void handleTtsSave(event)}>
+                      <div className="setup-tts-provider-grid" role="radiogroup" aria-label="TTS provider">
+                        <button
+                          type="button"
+                          className={`setup-tts-provider${ttsDraft.type === 'internal' ? ' is-active' : ''}`}
+                          aria-pressed={ttsDraft.type === 'internal'}
+                          disabled={ttsSaving}
+                          onClick={() => {
+                            setTtsDraft((prev) => ({ ...prev, type: 'internal' }));
+                            setTtsDirty(true);
+                          }}
+                        >
+                          <span className="setup-tts-provider__title">Internal</span>
+                          <span className="setup-tts-provider__meta">Built-in Google TTS</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`setup-tts-provider${ttsDraft.type === 'loxberry-tts' ? ' is-active' : ''}`}
+                          aria-pressed={ttsDraft.type === 'loxberry-tts'}
+                          disabled={ttsSaving}
+                          onClick={() => {
+                            setTtsDraft((prev) => ({ ...prev, type: 'loxberry-tts' }));
+                            setTtsDirty(true);
+                          }}
+                        >
+                          <span className="setup-tts-provider__title">LoxBerry TTS</span>
+                          <span className="setup-tts-provider__meta">External MQTT service</span>
+                        </button>
+                      </div>
+                      {ttsDraft.type === 'loxberry-tts' ? (
+                        <div className="setup-tts-connection">
+                          <div className="setup-tts-section-title">
+                            <span>Connection</span>
+                          </div>
+                          <div className="setup-tts-grid">
+                            <div className="form-control setup-tts-field setup-tts-field--wide">
+                              <label htmlFor="setup-tts-host">LoxBerry host</label>
+                              <input
+                                id="setup-tts-host"
+                                value={ttsDraft.host}
+                                placeholder="loxberry.local"
+                                disabled={ttsSaving}
+                                onChange={(event) => {
+                                  setTtsDraft((prev) => ({ ...prev, host: event.target.value }));
+                                  setTtsDirty(true);
+                                }}
+                              />
+                            </div>
+                            <div className="form-control setup-tts-field">
+                              <label htmlFor="setup-tts-mqtt-port">MQTT port</label>
+                              <input
+                                id="setup-tts-mqtt-port"
+                                type="number"
+                                min={1}
+                                max={65535}
+                                value={ttsDraft.mqttPort}
+                                disabled={ttsSaving}
+                                onChange={(event) => {
+                                  setTtsDraft((prev) => ({ ...prev, mqttPort: event.target.value }));
+                                  setTtsDirty(true);
+                                }}
+                              />
+                            </div>
+                            <div className="form-control setup-tts-field">
+                              <label htmlFor="setup-tts-protocol">MQTT protocol</label>
+                              <select
+                                id="setup-tts-protocol"
+                                className="setup-input-select"
+                                value={ttsDraft.protocol}
+                                disabled={ttsSaving}
+                                onChange={(event) => {
+                                  const protocol = event.target.value === 'mqtts' ? 'mqtts' : 'mqtt';
+                                  setTtsDraft((prev) => ({ ...prev, protocol }));
+                                  setTtsDirty(true);
+                                }}
+                              >
+                                <option value="mqtt">MQTT</option>
+                                <option value="mqtts">MQTTS</option>
+                              </select>
+                            </div>
+                          </div>
+                          <details className="setup-tts-advanced">
+                            <summary>MQTT credentials</summary>
+                            <div className="setup-tts-grid setup-tts-grid--credentials">
+                              <div className="form-control setup-tts-field">
+                                <label htmlFor="setup-tts-username">Username</label>
+                                <input
+                                  id="setup-tts-username"
+                                  value={ttsDraft.username}
+                                  placeholder="Optional"
+                                  disabled={ttsSaving}
+                                  onChange={(event) => {
+                                    setTtsDraft((prev) => ({ ...prev, username: event.target.value }));
+                                    setTtsDirty(true);
+                                  }}
+                                />
+                              </div>
+                              <div className="form-control setup-tts-field">
+                                <label htmlFor="setup-tts-password">Password</label>
+                                <input
+                                  id="setup-tts-password"
+                                  type="password"
+                                  value={ttsDraft.password}
+                                  placeholder="Optional"
+                                  disabled={ttsSaving}
+                                  onChange={(event) => {
+                                    setTtsDraft((prev) => ({ ...prev, password: event.target.value }));
+                                    setTtsDirty(true);
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          </details>
+                          <label className="setup-tts-fallback">
+                            <span>
+                              <strong>Fallback to internal</strong>
+                              <small>Use internal TTS when LoxBerry is unavailable.</small>
+                            </span>
+                            <input
+                              type="checkbox"
+                              checked={ttsDraft.fallbackToInternal}
+                              disabled={ttsSaving}
+                              onChange={(event) => {
+                                setTtsDraft((prev) => ({ ...prev, fallbackToInternal: event.target.checked }));
+                                setTtsDirty(true);
+                              }}
+                            />
+                            <span className="setup-toggle__control" aria-hidden="true" />
+                          </label>
+                        </div>
+                      ) : null}
+                      {showTtsValidation ? <p className="setup-tts-error">Enter a host and a valid MQTT port.</p> : null}
+                      <div className="setup-actions setup-tts-actions">
+                        <button type="submit" className="primary" disabled={ttsSaving || !ttsDirty || !ttsLoxBerryValid}>
+                          {ttsSaving ? 'Saving…' : 'Save TTS'}
+                        </button>
+                        <span className={`form-status ${ttsDirty ? 'is-dirty' : 'is-saved'}`}>
+                          {ttsSaving ? 'Saving' : ttsDirty ? 'Unsaved changes' : 'Saved'}
+                        </span>
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={ttsSaving || !ttsDirty}
+                          onClick={() => {
+                            setTtsDraft(buildTtsDraft(data?.config));
+                            setTtsDirty(false);
+                          }}
+                        >
+                          Reset
+                        </button>
+                      </div>
+                    </form>
                   </div>
                   <div className="setup-system-panel setup-system-panel--event-sounds card card--pad-sm">
                     <div className="setup-system-header">
