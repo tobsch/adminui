@@ -1488,6 +1488,9 @@ function ZoneOutputEditor({
   const isSqueezelite = selectedDefinition?.id === 'squeezelite';
   const isSnapcast = selectedDefinition?.id === 'snapcast';
   const isSonos = selectedDefinition?.id === 'sonos';
+  const squeezeliteEqCallbackField = isSqueezelite
+    ? selectedDefinition?.fields.find((field) => field.id === 'eqCallbackUrl') ?? null
+    : null;
 
   React.useEffect(() => {
     if (!isAirplay) {
@@ -1582,6 +1585,33 @@ function ZoneOutputEditor({
     onChange(payload);
   }
 
+  function persistSqueezelite(values: Record<string, string>): void {
+    const payload: ZoneTransportConfig = {
+      ...((primary?.id === 'squeezelite' ? primary : null) ?? {}),
+      id: 'squeezelite',
+    };
+    const definition = definitionMap.get('squeezelite');
+    definition?.fields.forEach((field) => {
+      if (!Object.prototype.hasOwnProperty.call(values, field.id)) return;
+      const value = values[field.id];
+      if (value && value.trim()) {
+        payload[field.id] = value.trim();
+      } else {
+        delete payload[field.id];
+      }
+    });
+    ['host', 'address'].forEach((fieldId) => {
+      if (!Object.prototype.hasOwnProperty.call(values, fieldId)) return;
+      const value = values[fieldId];
+      if (value && value.trim()) {
+        payload[fieldId] = value.trim();
+      } else {
+        delete payload[fieldId];
+      }
+    });
+    onChange(payload);
+  }
+
   function handleModuleSelect(nextId: string): void {
     setDeviceQuery('');
     setSelectedId(nextId);
@@ -1650,9 +1680,12 @@ function ZoneOutputEditor({
     if (
       selectedId === 'airplay' ||
       selectedId === 'googleCast' ||
-      selectedId === 'sendspin' ||
-      selectedId === 'squeezelite'
+      selectedId === 'sendspin'
     ) {
+      return;
+    }
+    if (selectedId === 'squeezelite') {
+      persistSqueezelite(fieldValues);
       return;
     }
     persist(selectedId, fieldValues);
@@ -1895,18 +1928,14 @@ function ZoneOutputEditor({
       (typeof (client as { host?: string | null }).host === 'string'
         ? ((client as { host?: string | null }).host ?? '').trim()
         : '');
-    const payload: ZoneTransportConfig = {
-      id: 'squeezelite',
-      playerId: client.playerId,
-      playerName: client.name,
-      ...(discoveredHost ? { host: discoveredHost, address: discoveredHost } : {}),
-    };
-    setFieldValues({
+    const nextFieldValues = {
+      ...fieldValues,
       playerId: client.playerId,
       playerName: client.name || '',
       ...(discoveredHost ? { host: discoveredHost, address: discoveredHost } : {}),
-    });
-    onChange(payload);
+    };
+    setFieldValues(nextFieldValues);
+    persistSqueezelite(nextFieldValues);
   }
 
   async function handleSnapcastDiscovery(): Promise<void> {
@@ -2704,6 +2733,30 @@ function ZoneOutputEditor({
                     />
                   ))}
               </div>
+              {squeezeliteEqCallbackField && (
+                <div className="zone-output-fields">
+                  <label className="zone-output-field">
+                    <span>{squeezeliteEqCallbackField.label}</span>
+                    <input
+                      type="url"
+                      value={fieldValues.eqCallbackUrl ?? ''}
+                      onChange={(event) => handleFieldChange('eqCallbackUrl', event.target.value)}
+                      onBlur={handleFieldBlur}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          handleFieldBlur();
+                        }
+                      }}
+                      placeholder={squeezeliteEqCallbackField.placeholder}
+                      disabled={saving}
+                    />
+                    {squeezeliteEqCallbackField.description && (
+                      <p className="zone-output-help">{squeezeliteEqCallbackField.description}</p>
+                    )}
+                  </label>
+                </div>
+              )}
             </div>
           </div>
         )}
