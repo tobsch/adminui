@@ -27,6 +27,8 @@ import {
 } from '../services/transportsApi';
 import type {
   PowerGroupConfig,
+  ZoneEqualizerConfig,
+  ZoneEqualizerProvider,
   ZoneInputConfig,
   ZonePowerManagerConfig,
   ZoneStateConfig,
@@ -43,6 +45,7 @@ interface Zone {
   sourceMac?: string;
   inputs?: ZoneInputConfig;
   powerManager?: ZonePowerManagerConfig | null;
+  equalizer?: ZoneEqualizerConfig | null;
   state?: ZoneStateConfig;
   transport?: ZoneTransportConfig | null;
   transports?: ZoneTransportConfig[];
@@ -112,7 +115,7 @@ export default function ZonesView(): JSX.Element {
   const [activeZoneModal, setActiveZoneModal] = React.useState<{
     zoneId: number;
     groupLabel?: string;
-    type: 'output' | 'spotify' | 'power';
+    type: 'output' | 'spotify' | 'power' | 'eq';
   } | null>(null);
   const modalCloseRef = React.useRef<HTMLButtonElement | null>(null);
   const [transportDefinitions, setTransportDefinitions] = React.useState<TransportConfigDefinition[]>([]);
@@ -601,6 +604,29 @@ export default function ZonesView(): JSX.Element {
     }
   }
 
+  async function handleEqualizerChange(zoneId: number, equalizer: ZoneEqualizerConfig | null): Promise<boolean> {
+    setSaving(true);
+    try {
+      setZoneGroups((prev) =>
+        prev.map((group) => ({
+          ...group,
+          zones: group.zones.map((z) => (z.id === zoneId ? { ...z, equalizer } : z)),
+        })),
+      );
+      await updateZones([{ id: zoneId, equalizer }]);
+      return true;
+    } catch (err) {
+      pushAlert({
+        tone: 'error',
+        title: 'Update failed',
+        message: `Failed to update equalizer forwarding: ${String(err)}`,
+      });
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handlePowerGroupsSave(groups: PowerGroupConfig[]): Promise<boolean> {
     setSaving(true);
     try {
@@ -801,6 +827,29 @@ export default function ZonesView(): JSX.Element {
                     zone.powerManager?.crelay?.enabled,
                   );
                   const switchingLabel = switchingEnabled ? 'On' : 'State only';
+                  const eqProvider: ZoneEqualizerProvider =
+                    zone.equalizer?.provider === 'squeezelite-mr'
+                      ? 'squeezelite-mr'
+                      : zone.equalizer?.provider === 'builtin'
+                        ? 'builtin'
+                        : 'off';
+                  const eqProviderLabel =
+                    eqProvider === 'squeezelite-mr'
+                      ? 'Squeezelite MR'
+                      : eqProvider === 'builtin'
+                        ? 'Built-in (ffmpeg)'
+                        : 'Off';
+                  const eqUrlSet = Boolean(zone.equalizer?.callbackUrl?.trim());
+                  const eqActive =
+                    eqProvider === 'builtin' || (eqProvider === 'squeezelite-mr' && eqUrlSet);
+                  const eqNeedsUrl = eqProvider === 'squeezelite-mr' && !eqUrlSet;
+                  const eqStateChipLabel = eqNeedsUrl
+                    ? 'Set URL'
+                    : eqProvider === 'builtin'
+                      ? 'Active'
+                      : eqProvider === 'squeezelite-mr'
+                        ? 'Forwarding'
+                        : 'Off';
                   return (
                     <li key={zone.id} className="zone-row card card--pad-sm card--hover">
                       <Row
@@ -918,6 +967,34 @@ export default function ZonesView(): JSX.Element {
                                 )}
                               </div>
                             ))}
+                          </div>
+                        </div>
+                        <div className="zone-section zone-section--eq">
+                          <div className="zone-section-head">
+                            <p className="zone-section-label">Equalizer handling</p>
+                            <span
+                              className={`chip chip--sm chip--static zone-eq-state-chip${
+                                eqActive ? ' zone-eq-state-chip--on' : ''
+                              }${eqNeedsUrl ? ' zone-eq-state-chip--warn' : ''}`}
+                            >
+                              {eqStateChipLabel}
+                            </span>
+                          </div>
+                          <div className="zone-output-row zone-eq-tile">
+                            <div className="zone-eq-tile__content">
+                              <p className="zone-eq-tile__eyebrow">Handling</p>
+                              <p className="zone-eq-tile__value">{eqProviderLabel}</p>
+                            </div>
+                            <button
+                              type="button"
+                              className="zone-eq-tile__action"
+                              onClick={() =>
+                                setActiveZoneModal({ zoneId: zone.id, groupLabel: group.label, type: 'eq' })
+                              }
+                              disabled={saving}
+                            >
+                              Configure
+                            </button>
                           </div>
                         </div>
                         <div className="zone-section">
@@ -1246,6 +1323,59 @@ export default function ZonesView(): JSX.Element {
             </div>
           </Modal>
         )}
+        {activeZoneInfo?.zone && activeZoneModal?.type === 'eq' && (
+          <Modal
+            open
+            onClose={() => closeZoneModal()}
+            backdropClassName="zones-modal-backdrop"
+            dialogClassName="zones-modal zones-modal--eq"
+            ariaLabelledBy="zone-eq-modal-title"
+            closeOnBackdrop
+            closeOnEscape
+            bodyClasses={['modal-open']}
+            scrollToTop
+          >
+            <div className="zones-modal__body">
+              <section className="zone-eq-shell">
+                <div className="zone-detail-row">
+                  <div className="zone-output-modal__title-stack">
+                    <div className="zone-output-modal__heading">
+                      <p className="zone-output-modal__zone-name" id="zone-eq-modal-title">
+                        {activeZoneInfo.zone.name}
+                      </p>
+                      <p className="zone-output-modal__zone-id">#{activeZoneInfo.zone.id}</p>
+                    </div>
+                    <p className="zone-output-modal__meta">Equalizer handling</p>
+                  </div>
+                </div>
+                <div className="zone-detail-stack">
+                  <div className="zone-power-hero">
+                    <p className="zone-power-hero__eyebrow">10-band EQ handling</p>
+                    <p className="zone-power-hero__copy">
+                      Decide what happens with the 10-band EQ values the Loxone App sends
+                      to this zone. With <strong>Off</strong> writes are ignored. Pick a{' '}
+                      <strong>built-in</strong> provider to apply the EQ on this audioserver,
+                      or a <strong>forwarder</strong> to mirror the changes to an external
+                      equalizer.
+                    </p>
+                  </div>
+                </div>
+                <ZoneEqualizerSection
+                  zone={activeZoneInfo.zone}
+                  saving={saving}
+                  onChange={async (eq) => {
+                    await handleEqualizerChange(activeZoneInfo.zone.id, eq);
+                  }}
+                />
+                <div className="zone-output-modal__footer">
+                  <button type="button" className="primary" onClick={closeZoneModal}>
+                    Done
+                  </button>
+                </div>
+              </section>
+            </div>
+          </Modal>
+        )}
       </div>
     </div>
   );
@@ -1350,6 +1480,117 @@ type ZonePowerManagerProps = {
   onSavePowerGroups: (groups: PowerGroupConfig[]) => Promise<boolean>;
   onCancel: () => void;
 };
+
+type ZoneEqualizerSectionProps = {
+  zone: Zone;
+  saving: boolean;
+  onChange: (config: ZoneEqualizerConfig | null) => void | Promise<void>;
+};
+
+const EQ_PROVIDER_OPTIONS: ReadonlyArray<{ value: ZoneEqualizerProvider; label: string }> = [
+  { value: 'off', label: 'Off' },
+  { value: 'builtin', label: 'Built-in (ffmpeg)' },
+  { value: 'squeezelite-mr', label: 'Squeezelite Multi-Room' },
+];
+
+function normalizeEqProvider(value: unknown): ZoneEqualizerProvider {
+  if (value === 'squeezelite-mr') return 'squeezelite-mr';
+  if (value === 'builtin') return 'builtin';
+  return 'off';
+}
+
+function ZoneEqualizerSection({ zone, saving, onChange }: ZoneEqualizerSectionProps): JSX.Element {
+  const eq = zone.equalizer ?? null;
+  const provider: ZoneEqualizerProvider = normalizeEqProvider(eq?.provider);
+  const [callbackUrl, setCallbackUrl] = React.useState<string>(eq?.callbackUrl ?? '');
+
+  React.useEffect(() => {
+    setCallbackUrl(zone.equalizer?.callbackUrl ?? '');
+  }, [zone.id, zone.equalizer?.callbackUrl]);
+
+  const buildPayload = (
+    nextProvider: ZoneEqualizerProvider,
+    nextCallbackUrl: string,
+  ): ZoneEqualizerConfig => {
+    const next: ZoneEqualizerConfig = { provider: nextProvider };
+    if (Array.isArray(eq?.bands)) {
+      next.bands = [...eq!.bands!];
+    }
+    if (nextProvider === 'squeezelite-mr') {
+      const trimmed = nextCallbackUrl.trim();
+      if (trimmed) next.callbackUrl = trimmed;
+    }
+    return next;
+  };
+
+  function handleProviderChange(event: React.ChangeEvent<HTMLSelectElement>): void {
+    void onChange(buildPayload(normalizeEqProvider(event.target.value), callbackUrl));
+  }
+
+  function commitCallbackUrl(): void {
+    if ((eq?.callbackUrl ?? '') === callbackUrl.trim()) return;
+    void onChange(buildPayload(provider, callbackUrl));
+  }
+
+  return (
+    <aside className="card card--pad-sm zone-equalizer-section">
+      <div className="zone-output-fields">
+        <label className="zone-output-field">
+          <span>Provider</span>
+          <select value={provider} onChange={handleProviderChange} disabled={saving}>
+            {EQ_PROVIDER_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {provider === 'builtin' && (
+          <div className="zone-eq-provider-detail">
+            <p className="zone-eq-provider-detail__intro">
+              Bakes the 10-band EQ into the ffmpeg pipeline on this audioserver, applied
+              after resampling. Bands map onto ISO frequencies (31 Hz &mdash; 16 kHz) at Q&nbsp;1.
+              Slider changes restart the encoder, so expect a brief gap (&lt;1 s) in audio
+              while you adjust. Sync-group members follow the leader&rsquo;s EQ.
+            </p>
+          </div>
+        )}
+        {provider === 'squeezelite-mr' && (
+          <div className="zone-eq-provider-detail">
+            <p className="zone-eq-provider-detail__intro">
+              Forwarder for the LoxBerry <em>Squeezelite Multi-Room</em> plugin. On every
+              App-driven EQ write the audioserver POSTs{' '}
+              <code>{'{ zoneId, bands }'}</code> to the plugin endpoint, which applies the
+              10-band values to the matching zone&rsquo;s alsaequal chain.
+            </p>
+            <label className="zone-output-field">
+              <span>Callback URL</span>
+              <input
+                type="url"
+                value={callbackUrl}
+                onChange={(event) => setCallbackUrl(event.target.value)}
+                onBlur={commitCallbackUrl}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    (event.target as HTMLInputElement).blur();
+                  }
+                }}
+                placeholder="http://loxberry/plugins/squeezelite_mr/api.php?op=loxone_eq_set"
+                disabled={saving}
+              />
+              <p className="zone-output-help">
+                Point this at your LoxBerry host. Leave blank to keep the provider
+                selected without forwarding &mdash; the chip on the tile turns amber to
+                signal a missing URL.
+              </p>
+            </label>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
 
 function ZoneOutputEditor({
   zone,
@@ -1488,10 +1729,6 @@ function ZoneOutputEditor({
   const isSqueezelite = selectedDefinition?.id === 'squeezelite';
   const isSnapcast = selectedDefinition?.id === 'snapcast';
   const isSonos = selectedDefinition?.id === 'sonos';
-  const squeezeliteEqCallbackField = isSqueezelite
-    ? selectedDefinition?.fields.find((field) => field.id === 'eqCallbackUrl') ?? null
-    : null;
-
   React.useEffect(() => {
     if (!isAirplay) {
       setAirplayDevices(null);
@@ -2733,30 +2970,6 @@ function ZoneOutputEditor({
                     />
                   ))}
               </div>
-              {squeezeliteEqCallbackField && (
-                <div className="zone-output-fields">
-                  <label className="zone-output-field">
-                    <span>{squeezeliteEqCallbackField.label}</span>
-                    <input
-                      type="url"
-                      value={fieldValues.eqCallbackUrl ?? ''}
-                      onChange={(event) => handleFieldChange('eqCallbackUrl', event.target.value)}
-                      onBlur={handleFieldBlur}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          handleFieldBlur();
-                        }
-                      }}
-                      placeholder={squeezeliteEqCallbackField.placeholder}
-                      disabled={saving}
-                    />
-                    {squeezeliteEqCallbackField.description && (
-                      <p className="zone-output-help">{squeezeliteEqCallbackField.description}</p>
-                    )}
-                  </label>
-                </div>
-              )}
             </div>
           </div>
         )}

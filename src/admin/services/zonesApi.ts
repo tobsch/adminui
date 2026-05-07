@@ -1,6 +1,7 @@
 import { API_BASE } from '../config/apiConfig';
 import { requestJson, requestOk } from './http';
 import type {
+  ZoneEqualizerConfig,
   ZoneInputConfig,
   ZonePowerManagerConfig,
   ZoneTransportConfig,
@@ -13,6 +14,7 @@ export type ZoneUpdatePayload = {
   transports?: ZoneTransportConfig[];
   state?: ZoneStateConfig;
   powerManager?: ZonePowerManagerConfig | null;
+  equalizer?: ZoneEqualizerConfig | null;
 };
 
 export type ZonePlaybackState = {
