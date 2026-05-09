@@ -691,6 +691,10 @@ function radioReducer(state: RadioState, action: RadioAction): RadioState {
 type SpotifyState = {
   clientId: string;
   initialClientId: string;
+  cacheEnabled: boolean;
+  initialCacheEnabled: boolean;
+  cacheSizeMb: number;
+  initialCacheSizeMb: number;
   saving: boolean;
   feedback: FeedbackMessage | null;
   accounts: SpotifyAccountConfig[];
@@ -715,6 +719,10 @@ type SpotifyAction = {
 const initialSpotifyState: SpotifyState = {
   clientId: '',
   initialClientId: '',
+  cacheEnabled: true,
+  initialCacheEnabled: true,
+  cacheSizeMb: 1024,
+  initialCacheSizeMb: 1024,
   saving: false,
   feedback: null,
   accounts: [],
@@ -786,6 +794,10 @@ export default function ContentView(): JSX.Element {
   const {
     clientId: spotifyClientId,
     initialClientId: initialSpotifyClientId,
+    cacheEnabled: spotifyCacheEnabled,
+    initialCacheEnabled: spotifyInitialCacheEnabled,
+    cacheSizeMb: spotifyCacheSizeMb,
+    initialCacheSizeMb: spotifyInitialCacheSizeMb,
     saving: spotifySaving,
     feedback: spotifyFeedback,
     accounts: spotifyAccounts,
@@ -881,7 +893,10 @@ export default function ContentView(): JSX.Element {
   }, [contentFilter]);
 
   const radioDirty = radioUsername.trim() !== initialRadioUsername.trim();
-  const spotifyDirty = spotifyClientId.trim() !== initialSpotifyClientId.trim();
+  const spotifyDirty =
+    spotifyClientId.trim() !== initialSpotifyClientId.trim() ||
+    spotifyCacheEnabled !== spotifyInitialCacheEnabled ||
+    spotifyCacheSizeMb !== spotifyInitialCacheSizeMb;
   const storageFormValid = React.useMemo(() => {
     return (
       storageForm.name.trim().length > 0 &&
@@ -1008,9 +1023,15 @@ export default function ContentView(): JSX.Element {
         const currentSpotify = content.spotify?.clientId ?? '';
         const currentAudioServerIp = cfg.config?.system?.audioserver?.ip ?? '';
         setRadioState({ username: currentRadio, initialUsername: currentRadio });
+        const cacheEnabled = content.spotify?.cacheEnabled !== false;
+        const cacheSizeMb = typeof content.spotify?.cacheSizeMb === 'number' ? content.spotify.cacheSizeMb : 1024;
         setSpotifyState({
           clientId: currentSpotify,
           initialClientId: currentSpotify,
+          cacheEnabled,
+          initialCacheEnabled: cacheEnabled,
+          cacheSizeMb,
+          initialCacheSizeMb: cacheSizeMb,
           accounts: Array.isArray(content.spotify?.accounts) ? content.spotify!.accounts! : [],
           bridges: Array.isArray(content.spotify?.bridges)
             ? content.spotify!.bridges!.map((bridge) => normalizeBridge(bridge))
@@ -1586,10 +1607,16 @@ export default function ContentView(): JSX.Element {
     setSpotifyState({ saving: true, feedback: null });
     try {
       await updateContentConfig({
-        spotify: { clientId: spotifyClientId.trim() || null },
+        spotify: {
+          clientId: spotifyClientId.trim() || null,
+          cacheEnabled: spotifyCacheEnabled,
+          cacheSizeMb: spotifyCacheSizeMb,
+        },
       });
       setSpotifyState({
         initialClientId: spotifyClientId,
+        initialCacheEnabled: spotifyCacheEnabled,
+        initialCacheSizeMb: spotifyCacheSizeMb,
         feedback: { type: 'success', message: 'Spotify content saved' },
       });
     } catch (err) {
@@ -2743,6 +2770,41 @@ export default function ContentView(): JSX.Element {
                         placeholder="26faeb2006ba44ed89ac34f9344670e2"
                       />
                     </div>
+                  </div>
+                  <div className="content-spotify-cache">
+                    <div className="content-spotify-cache__header">
+                      <div>
+                        <p className="content-spotify-cache__title">Track cache</p>
+                        <p className="content-spotify-cache__copy">
+                          Cache decoded tracks on disk. Repeat plays skip the CDN download and avoid decode errors from partial transfers.
+                        </p>
+                      </div>
+                      <label className="zone-switch">
+                        <input
+                          type="checkbox"
+                          checked={spotifyCacheEnabled}
+                          onChange={(e) => setSpotifyState({ cacheEnabled: e.target.checked })}
+                        />
+                        <span className="zone-switch-slider" />
+                      </label>
+                    </div>
+                    {spotifyCacheEnabled && (
+                      <div className="content-spotify-cache__size">
+                        <label htmlFor="spotify-cache-size">Cache size (MB)</label>
+                        <input
+                          id="spotify-cache-size"
+                          type="number"
+                          min={64}
+                          max={32768}
+                          step={128}
+                          value={spotifyCacheSizeMb}
+                          onChange={(e) => {
+                            const parsed = parseInt(e.target.value, 10);
+                            if (!isNaN(parsed)) setSpotifyState({ cacheSizeMb: parsed });
+                          }}
+                        />
+                      </div>
+                    )}
                   </div>
                   <div className="content-actions content-actions--spaced">
                     <button type="button" className="primary" onClick={handleSaveSpotify} disabled={!spotifyDirty || spotifySaving}>

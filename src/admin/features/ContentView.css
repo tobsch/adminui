@@ -772,6 +772,51 @@
   gap: 0.65rem;
 }
 
+.content-spotify-cache {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.content-spotify-cache__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.content-spotify-cache__header .zone-switch {
+  flex-shrink: 0;
+}
+
+.content-spotify-cache__title {
+  font-weight: 500;
+  font-size: 0.875rem;
+}
+
+.content-spotify-cache__copy {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  margin-top: 0.15rem;
+}
+
+.content-spotify-cache__size {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.content-spotify-cache__size label {
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.content-spotify-cache__size input {
+  width: 100px;
+}
+
 .content-empty-panel {
   border: 1px dashed var(--color-border);
   background: var(--surface-1);

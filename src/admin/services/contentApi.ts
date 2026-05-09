@@ -7,6 +7,8 @@ export type ContentUpdatePayload = {
   };
   spotify?: {
     clientId?: string | null;
+    cacheEnabled?: boolean;
+    cacheSizeMb?: number;
   };
   library?: {
     enabled?: boolean;

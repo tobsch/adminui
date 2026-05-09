@@ -26,7 +26,13 @@ export type SystemConfig = {
 
 export type ContentConfig = {
   radio?: { tuneInUsername?: string | null };
-  spotify?: { accounts?: unknown[]; bridges?: unknown[]; clientId?: string | null };
+  spotify?: {
+    accounts?: unknown[];
+    bridges?: unknown[];
+    clientId?: string | null;
+    cacheEnabled?: boolean;
+    cacheSizeMb?: number;
+  };
   library?: { enabled?: boolean; autoScan?: boolean };
   tts?: TtsConfig;
 };
