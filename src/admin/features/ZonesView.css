@@ -309,7 +309,7 @@
 }
 
 .zone-row.card--pad-sm {
-  padding: 0.72rem 0.74rem;
+  padding: 0.6rem 0.7rem;
 }
 
 .zone-row:hover {
@@ -331,7 +331,7 @@
 
 .zone-row__header {
   /* `Row` component handles layout; keep the tile header visually clean (no divider line). */
-  padding: 0 0 0.45rem;
+  padding: 0 0 0.28rem;
   border-bottom: none;
 }
 
@@ -449,7 +449,7 @@
 .zone-tile__split {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.2rem;
   padding-top: 0;
 }
 
@@ -467,7 +467,7 @@
 .zone-section {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.28rem;
   min-width: 0;
   background: transparent;
   border: none;
@@ -476,8 +476,8 @@
 }
 
 .zone-section + .zone-section {
-  padding-top: 0.72rem;
-  margin-top: 0.1rem;
+  padding-top: 0.46rem;
+  margin-top: 0.06rem;
   border-top: 1px solid color-mix(in srgb, var(--border-faint) 88%, transparent);
 }
 
@@ -557,12 +557,12 @@
     color-mix(in srgb, var(--surface-1) 96%, #ffffff)
   );
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.52), 0 4px 14px rgba(15, 23, 42, 0.04);
-  padding: 0.42rem 0.5rem;
+  padding: 0.3rem 0.5rem;
 }
 
 .zone-output-row > * + * {
-  margin-top: 0.24rem;
-  padding-top: 0.24rem;
+  margin-top: 0.18rem;
+  padding-top: 0.18rem;
   border-top: 1px solid var(--border-whisper);
 }
 
@@ -581,7 +581,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.38rem 0.5rem;
+  padding: 0.26rem 0.5rem;
 }
 
 .zone-power-tile > * + *,
@@ -807,15 +807,15 @@
     color-mix(in srgb, var(--surface-0) 95%, #ffffff),
     color-mix(in srgb, var(--surface-1) 97%, #ffffff)
   );
-  padding: 0.06rem 0.62rem;
+  padding: 0.02rem 0.6rem;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 
 .zone-input-switch {
   display: flex;
   flex-direction: column;
-  gap: 0.22rem;
-  padding: 0.52rem 0;
+  gap: 0.16rem;
+  padding: 0.34rem 0;
   border: none;
   background: transparent;
   box-shadow: none;
@@ -1240,11 +1240,11 @@
 
 .zone-state-row__control select {
   width: 100%;
-  min-height: 42px;
+  min-height: 34px;
   font-size: 0.8rem;
   font-weight: 650;
   letter-spacing: 0.01em;
-  padding: 0.5rem 2.2rem 0.5rem 0.75rem;
+  padding: 0.32rem 2.2rem 0.32rem 0.7rem;
   border: 1px solid var(--color-border-strong);
   border-radius: 8px;
   color: var(--color-text);
