@@ -2469,6 +2469,34 @@
   border-top: 1px solid color-mix(in srgb, var(--border-soft) 88%, transparent);
 }
 
+.zone-power-panel__toggle-row {
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-top: 1px solid color-mix(in srgb, var(--border-soft) 88%, transparent);
+}
+
+.zone-power-panel__toggle-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.zone-power-panel__toggle-title {
+  margin: 0;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.zone-power-panel__toggle-copy {
+  margin: 0.15rem 0 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--color-subtle);
+}
+
 .zone-power-panel__fields .zone-output-field {
   gap: 0.26rem;
 }

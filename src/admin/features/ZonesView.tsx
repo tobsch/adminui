@@ -3565,6 +3565,23 @@ function ZonePowerManagerSection({
             No local relay configured. This zone can still use a shared power group and playback pre-delay.
           </p>
         )}
+        <div className="zone-power-panel__toggle-row">
+          <div className="zone-power-panel__toggle-text">
+            <p className="zone-power-panel__toggle-title">Reset volume on pause</p>
+            <p className="zone-power-panel__toggle-copy">
+              Restore the configured default volume immediately when the zone is paused (matches the reference Loxone Audio Server).
+            </p>
+          </div>
+          <label className="zone-switch">
+            <input
+              type="checkbox"
+              checked={draft.resetVolumeOnPause === true}
+              onChange={(event) => setBool('resetVolumeOnPause', event.target.checked)}
+              disabled={saving}
+            />
+            <span className="zone-switch-slider" />
+          </label>
+        </div>
       </section>
 
       <div className="zone-output-modal__footer">
@@ -4030,6 +4047,7 @@ function clonePowerManager(config: ZonePowerManagerConfig | null | undefined): Z
     playbackPreDelayMs: withDefault(config?.playbackPreDelayMs, 0) as any,
     onDelayMs: withDefault(config?.onDelayMs, 0) as any,
     offDelayMs: withDefault(config?.offDelayMs, 300000) as any,
+    resetVolumeOnPause: config?.resetVolumeOnPause === true,
     gpio: { ...(config?.gpio ?? {}) },
     url: { ...(config?.url ?? {}) },
     udp: { ...(config?.udp ?? {}) },
@@ -4077,6 +4095,7 @@ function normalizePowerManagerForSave(
     playbackPreDelayMs: toOptionalNumber(config.playbackPreDelayMs),
     onDelayMs: toOptionalNumber(config.onDelayMs),
     offDelayMs: toOptionalNumber(config.offDelayMs),
+    resetVolumeOnPause: config.resetVolumeOnPause === true ? true : undefined,
   };
 
   const gpio = config.gpio ?? null;
@@ -4126,7 +4145,8 @@ function normalizePowerManagerForSave(
     Boolean(normalized.powerGroupId) ||
     (typeof normalized.playbackPreDelayMs === 'number' && normalized.playbackPreDelayMs > 0) ||
     (typeof normalized.onDelayMs === 'number' && normalized.onDelayMs > 0) ||
-    (typeof normalized.offDelayMs === 'number' && normalized.offDelayMs > 0);
+    (typeof normalized.offDelayMs === 'number' && normalized.offDelayMs > 0) ||
+    normalized.resetVolumeOnPause === true;
   if (!hasAnyAction && !hasGlobalTiming) {
     return null;
   }
