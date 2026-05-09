@@ -125,6 +125,15 @@ export async function updateZones(zones: ZoneUpdatePayload[]): Promise<void> {
   });
 }
 
+export async function setZoneOutputLatency(zoneId: number, latencyMs: number): Promise<void> {
+  await requestOk(`${API_BASE}/zones/${zoneId}/output-latency`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ latencyMs }),
+    errorMessage: 'Failed to update output latency',
+  });
+}
+
 async function postZoneMaintenance(path: string, errorMessage: string): Promise<void> {
   await requestOk(`${API_BASE}${path}`, {
     method: 'POST',

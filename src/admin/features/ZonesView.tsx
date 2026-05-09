@@ -1,7 +1,7 @@
 import React from 'react';
 import './ZonesView.css';
 import { getConfig, updateGroupsConfig } from '../services/setupApi';
-import { fetchZoneStates, updateZones, type ZonePlaybackState } from '../services/zonesApi';
+import { fetchZoneStates, setZoneOutputLatency, updateZones, type ZonePlaybackState } from '../services/zonesApi';
 import { useGlobalAlert } from '../components/GlobalAlert';
 import { useConfirm } from '../components/ConfirmDialog';
 import InlineState from '../components/InlineState';
@@ -234,7 +234,7 @@ export default function ZonesView(): JSX.Element {
     const primaryTransport = getPrimaryTransport(zone);
     if (!primaryTransport) return;
     const transportId = (primaryTransport.id ?? '').toLowerCase();
-    if (transportId !== 'snapcast' && transportId !== 'squeezelite') return;
+    if (transportId !== 'snapcast' && transportId !== 'squeezelite' && transportId !== 'sendspin') return;
     if (transportId === 'snapcast' && extractClientIds(primaryTransport).length === 0) return;
     if (transportId === 'squeezelite' && !readStringField(primaryTransport as any, 'playerId')) return;
 
@@ -266,7 +266,7 @@ export default function ZonesView(): JSX.Element {
           ),
         })),
       );
-      await updateZones([{ id: zoneId, transports: nextTransports }]);
+      await setZoneOutputLatency(zoneId, clamped);
       setTileOutputLatencyDrafts((prev) => ({ ...prev, [zoneId]: String(clamped) }));
     } catch (err) {
       pushAlert({
@@ -802,7 +802,9 @@ export default function ZonesView(): JSX.Element {
                       ? 'snapcast'
                       : primaryTransport?.id === 'squeezelite'
                         ? 'squeezelite'
-                        : null;
+                        : primaryTransport?.id === 'sendspin'
+                          ? 'sendspin'
+                          : null;
                   const derivedLatencyValue = (() => {
                     const rawLatency = (primaryTransport as any)?.latencyMs;
                     return typeof rawLatency === 'number' && Number.isFinite(rawLatency) ? String(rawLatency) : '';
