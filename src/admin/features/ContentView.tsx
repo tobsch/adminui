@@ -107,7 +107,7 @@ type CustomRadioFormState = {
 };
 
 type BridgeFormState = {
-  provider: 'musicassistant' | 'applemusic' | 'ytmusic' | 'deezer' | 'tidal';
+  provider: 'musicassistant' | 'applemusic' | 'ytmusic' | 'deezer' | 'tidal' | 'youtube';
   host: string;
   port: number;
   apiKey: string;
@@ -116,6 +116,7 @@ type BridgeFormState = {
   deezerArl: string;
   tidalAccessToken: string;
   tidalCountryCode: string;
+  youtubeApiKey: string;
 };
 
 type LineInFormState = {
@@ -558,6 +559,7 @@ const createEmptyBridgeForm = (): BridgeFormState => ({
   deezerArl: '',
   tidalAccessToken: '',
   tidalCountryCode: 'US',
+  youtubeApiKey: '',
 });
 
 const createEmptyLineInForm = (): LineInFormState => ({
@@ -634,6 +636,8 @@ function resolveBridgeLogoUrl(provider?: string | null): string | null {
       return p('providers/apple-music.svg');
     case 'ytmusic':
       return p('providers/youtube-music.svg');
+    case 'youtube':
+      return p('providers/youtube.svg');
     case 'deezer':
       return p('providers/deezer.svg');
     case 'tidal':
@@ -924,6 +928,9 @@ export default function ContentView(): JSX.Element {
     }
     if (bridgeForm.provider === 'tidal') {
       return bridgeForm.tidalAccessToken.trim().length > 0;
+    }
+    if (bridgeForm.provider === 'youtube') {
+      return true;
     }
     return true;
   }, [bridgeForm]);
@@ -1538,6 +1545,7 @@ export default function ContentView(): JSX.Element {
         deezerArl: bridge.deezerArl ?? '',
         tidalAccessToken: bridge.tidalAccessToken ?? '',
         tidalCountryCode: bridge.tidalCountryCode ?? 'US',
+        youtubeApiKey: bridge.youtubeApiKey ?? '',
       },
       bridgeFeedback: null,
       bridgeModalOpen: true,
@@ -1959,6 +1967,9 @@ export default function ContentView(): JSX.Element {
       if (bridgeForm.tidalCountryCode.trim()) {
         payload.tidalCountryCode = bridgeForm.tidalCountryCode.trim().toUpperCase();
       }
+    }
+    if (provider === 'youtube') {
+      if (bridgeForm.youtubeApiKey.trim()) payload.youtubeApiKey = bridgeForm.youtubeApiKey.trim();
     }
     try {
       const { bridge } = await createSpotifyBridge(payload);
@@ -4079,6 +4090,7 @@ export default function ContentView(): JSX.Element {
                           <option value="musicassistant">Music Assistant</option>
                           <option value="applemusic">Apple Music</option>
                           <option value="ytmusic">YouTube Music</option>
+                          <option value="youtube">YouTube</option>
                           <option value="deezer">Deezer</option>
                           <option value="tidal">Tidal</option>
                         </select>
@@ -4095,6 +4107,7 @@ export default function ContentView(): JSX.Element {
                           {bridgeForm.provider === 'musicassistant' && <h5>Music Assistant</h5>}
                           {bridgeForm.provider === 'applemusic' && <h5>Apple Music</h5>}
                           {bridgeForm.provider === 'ytmusic' && <h5>YouTube Music</h5>}
+                          {bridgeForm.provider === 'youtube' && <h5>YouTube</h5>}
                           {bridgeForm.provider === 'deezer' && <h5>Deezer</h5>}
                           {bridgeForm.provider === 'tidal' && <h5>Tidal</h5>}
                           <p className="content-bridge-provider-subtitle">Bridge setup details</p>
@@ -4131,6 +4144,29 @@ export default function ContentView(): JSX.Element {
                         <p>
                           Provide a valid access token plus a two-letter country code to enable Tidal catalog and playback.
                         </p>
+                      )}
+                      {bridgeForm.provider === 'youtube' && (
+                        <>
+                          <p>
+                            YouTube works out of the box with no credentials — search and public playlists are available immediately.
+                            Add an API key for better search quality. Add OAuth credentials to browse your liked videos, personal playlists,
+                            and subscriptions.
+                          </p>
+                          <div className="content-bridge-notice">
+                            <span className="content-bridge-notice__icon">ℹ</span>
+                            <div>
+                              <p>
+                                <strong>Streams take a few seconds to start.</strong> YouTube does not expose direct audio URLs —
+                                each track is resolved on demand via yt-dlp, which typically takes 3–7 seconds on a cold cache.
+                              </p>
+                              <p>
+                                The player shows <em>Loading…</em> immediately when you tap a song, then switches to the track
+                                name once audio actually begins. Subsequent plays of the same song are served from a 1-hour cache
+                                and start almost instantly.
+                              </p>
+                            </div>
+                          </div>
+                        </>
                       )}
                     </div>
                   </div>
@@ -4378,6 +4414,27 @@ export default function ContentView(): JSX.Element {
                           placeholder="US"
                           autoComplete="off"
                           maxLength={2}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {bridgeForm.provider === 'youtube' && (
+                    <div className="content-bridge-form-grid">
+                      <div className="content-custom-radio-field content-custom-radio-field--span">
+                        <label htmlFor="bridge-youtube-apikey">YouTube Data API v3 key (optional)</label>
+                        <p className="content-input-hint">
+                          Enables better search results and trending music charts. Without it, search still works via yt-dlp.
+                          Get a free key at{' '}
+                          <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer">Google Cloud Console</a>{' '}
+                          → Enable "YouTube Data API v3" → Create API key.
+                        </p>
+                        <input
+                          id="bridge-youtube-apikey"
+                          type="text"
+                          value={bridgeForm.youtubeApiKey}
+                          onChange={(e) => updateBridgeForm({ youtubeApiKey: e.target.value })}
+                          placeholder="AIza..."
+                          autoComplete="off"
                         />
                       </div>
                     </div>

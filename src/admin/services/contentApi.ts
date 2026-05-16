@@ -190,6 +190,7 @@ export type SpotifyBridgeConfig = {
   deezerArl?: string;
   tidalAccessToken?: string;
   tidalCountryCode?: string;
+  youtubeApiKey?: string;
   registerAll?: boolean;
 };
 
@@ -206,6 +207,7 @@ export type CreateSpotifyBridgePayload = {
   deezerArl?: string;
   tidalAccessToken?: string;
   tidalCountryCode?: string;
+  youtubeApiKey?: string;
   registerAll?: boolean;
 };
 
