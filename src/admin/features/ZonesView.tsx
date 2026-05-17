@@ -17,6 +17,8 @@ import {
   discoverSnapcastClients,
   discoverSqueezeliteClients,
   discoverSpotifyDevices,
+  discoverMusicAssistantPlayers,
+  getMusicAssistantBridges,
   type AirplayDevice,
   type GoogleCastDevice,
   type SonosDevice,
@@ -24,6 +26,8 @@ import {
   type SnapcastClient,
   type SqueezeliteClient,
   type SpotifyDevice,
+  type MusicAssistantPlayer,
+  type MusicAssistantBridge,
 } from '../services/transportsApi';
 import type {
   PowerGroupConfig,
@@ -55,6 +59,7 @@ const STATE_CONTROLLER_OPTIONS = [
   { value: 'internal', label: 'Internal' },
   { value: 'beolink', label: 'BeoLink' },
   { value: 'sonos', label: 'Sonos' },
+  { value: 'musicassistant', label: 'Music Assistant' },
 ] as const;
 
 type AudioServerExtension = {
@@ -528,6 +533,17 @@ export default function ZonesView(): JSX.Element {
       });
       return;
     }
+    if (controller === 'musicassistant') {
+      const primary = getPrimaryTransport(zone);
+      if ((primary?.id ?? '').toLowerCase() !== 'musicassistant') {
+        pushAlert({
+          tone: 'warn',
+          title: 'State controller unavailable',
+          message: 'Pick a Music Assistant player as output first.',
+        });
+        return;
+      }
+    }
     const nextState = buildNextZoneState(zone.state, controller, binding.outputIp);
     setSaving(true);
     try {
@@ -897,26 +913,67 @@ export default function ZonesView(): JSX.Element {
                           <div className="zone-section-head">
                             <p className="zone-section-label">State controller</p>
                           </div>
-                          <div className={stateRowClassName}>
-                            <div className="zone-state-row__control">
-                              <select
-                                value={stateControllerValue}
-                                disabled={saving}
-                                onChange={(event) => void handleStateControllerChange(zone, event.target.value)}
-                                aria-label={`State controller for ${zone.name}`}
-                              >
-                                {STATE_CONTROLLER_OPTIONS.map((option) => (
-                                  <option
-                                    key={option.value}
-                                    value={option.value}
-                                    disabled={!stateBinding.selectable && option.value !== 'internal'}
+                          {(() => {
+                            const primaryId = (getPrimaryTransport(zone)?.id ?? '').toLowerCase();
+                            const isMaOutput = primaryId === 'musicassistant';
+                            if (isMaOutput) {
+                              return (
+                                <div className={`${stateRowClassName} zone-state-row--locked`}>
+                                  <div
+                                    className="zone-state-locked"
+                                    role="status"
+                                    aria-label={`State controller for ${zone.name} is locked to Music Assistant`}
                                   >
-                                    {option.label}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          </div>
+                                    <svg
+                                      className="zone-state-locked__icon"
+                                      viewBox="0 0 24 24"
+                                      width="14"
+                                      height="14"
+                                      aria-hidden="true"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                    >
+                                      <rect x="5" y="11" width="14" height="9" rx="2" />
+                                      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+                                    </svg>
+                                    <div className="zone-state-locked__text">
+                                      <span className="zone-state-locked__value">Music Assistant</span>
+                                      <span className="zone-state-locked__hint">Linked to the Music Assistant output</span>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            }
+                            return (
+                              <div className={stateRowClassName}>
+                                <div className="zone-state-row__control">
+                                  <select
+                                    value={stateControllerValue}
+                                    disabled={saving}
+                                    onChange={(event) => void handleStateControllerChange(zone, event.target.value)}
+                                    aria-label={`State controller for ${zone.name}`}
+                                  >
+                                    {STATE_CONTROLLER_OPTIONS.map((option) => {
+                                      let disabled = false;
+                                      if (option.value === 'musicassistant') {
+                                        disabled = true;
+                                      } else if (option.value !== 'internal') {
+                                        disabled = !stateBinding.selectable;
+                                      }
+                                      return (
+                                        <option key={option.value} value={option.value} disabled={disabled}>
+                                          {option.label}
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </div>
                         <div className="zone-section">
                           <div className="zone-section-head">
@@ -1626,6 +1683,13 @@ function ZoneOutputEditor({
   const [snapcastClients, setSnapcastClients] = React.useState<SnapcastClient[] | null>(null);
   const [discoveringSnapcast, setDiscoveringSnapcast] = React.useState(false);
   const [snapcastError, setSnapcastError] = React.useState<string | null>(null);
+  const [maPlayers, setMaPlayers] = React.useState<MusicAssistantPlayer[] | null>(null);
+  const [discoveringMa, setDiscoveringMa] = React.useState(false);
+  const [maError, setMaError] = React.useState<string | null>(null);
+  const [maBridges, setMaBridges] = React.useState<MusicAssistantBridge[] | null>(null);
+  const [loadingMaBridges, setLoadingMaBridges] = React.useState(false);
+  const [maSelectedBridgeId, setMaSelectedBridgeId] = React.useState<string>('');
+  const [maBridgeMode, setMaBridgeMode] = React.useState<'source' | 'sink'>('source');
   const activeAirplayHost =
     selectedId === 'airplay'
       ? fieldValues.host || (primary as any)?.host || ''
@@ -1731,6 +1795,7 @@ function ZoneOutputEditor({
   const isSqueezelite = selectedDefinition?.id === 'squeezelite';
   const isSnapcast = selectedDefinition?.id === 'snapcast';
   const isSonos = selectedDefinition?.id === 'sonos';
+  const isMusicAssistant = selectedDefinition?.id === 'musicassistant';
   React.useEffect(() => {
     if (!isAirplay) {
       setAirplayDevices(null);
@@ -1762,7 +1827,14 @@ function ZoneOutputEditor({
       setSnapcastError(null);
       setDiscoveringSnapcast(false);
     }
-  }, [isAirplay, isGoogleCast, isSendspin, isSqueezelite, isSonos, isSnapcast]);
+    if (!isMusicAssistant) {
+      setMaPlayers(null);
+      setMaError(null);
+      setDiscoveringMa(false);
+      setMaBridges(null);
+      setMaSelectedBridgeId('');
+    }
+  }, [isAirplay, isGoogleCast, isSendspin, isSqueezelite, isSonos, isSnapcast, isMusicAssistant]);
 
   React.useEffect(() => {
     if (isAirplay && !airplayDevices && !discoveringAirplay) {
@@ -1805,6 +1877,43 @@ function ZoneOutputEditor({
       void handleSnapcastDiscovery();
     }
   }, [isSnapcast, snapcastClients, discoveringSnapcast]);
+
+  // Load bridge list on mount so the MA output chip can be disabled when no
+  // sink-mode bridge exists, without requiring the user to select MA first.
+  React.useEffect(() => {
+    if (maBridges !== null || loadingMaBridges) return;
+    setLoadingMaBridges(true);
+    setMaError(null);
+    void (async () => {
+      try {
+        const bridges = await getMusicAssistantBridges();
+        setMaBridges(bridges);
+        const savedBridgeId = (fieldValues.bridgeId || (primary as any)?.bridgeId || '').trim();
+        const sinkBridges = bridges.filter((b) => b.mode === 'sink' && b.enabled);
+        const matchSaved = savedBridgeId
+          ? bridges.find((b) => b.id.toLowerCase() === savedBridgeId.toLowerCase())
+          : null;
+        const initial = matchSaved ?? sinkBridges[0] ?? bridges[0] ?? null;
+        if (initial) {
+          setMaSelectedBridgeId(initial.id);
+          setMaBridgeMode(initial.mode);
+        } else {
+          setMaError('No Music Assistant bridge configured. Add one under Content first.');
+        }
+      } catch (err) {
+        setMaError(err instanceof Error ? err.message : 'Failed to load MA bridges');
+      } finally {
+        setLoadingMaBridges(false);
+      }
+    })();
+  }, [maBridges, loadingMaBridges, fieldValues.bridgeId, primary]);
+
+  // (Re)fetch players whenever the chosen bridge changes.
+  React.useEffect(() => {
+    if (!isMusicAssistant || !maSelectedBridgeId) return;
+    void handleMusicAssistantDiscovery();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMusicAssistant, maSelectedBridgeId]);
 
 
   function persist(transportId: string, values: Record<string, string>): void {
@@ -2106,6 +2215,51 @@ function ZoneOutputEditor({
     onChange(payload);
   }
 
+  async function handleMusicAssistantDiscovery(): Promise<void> {
+    if (!isMusicAssistant || discoveringMa) return;
+    if (!maSelectedBridgeId) return;
+    setDiscoveringMa(true);
+    setMaError(null);
+    try {
+      const result = await discoverMusicAssistantPlayers(maSelectedBridgeId);
+      setMaPlayers(result.devices);
+      setMaBridgeMode(result.bridgeMode);
+      if (result.bridgeMode !== 'sink') {
+        setMaError(
+          'The selected Music Assistant bridge is in source mode. Switch it to sink mode under Content to use it as a zone output.',
+        );
+      } else if (!result.devices.length) {
+        setMaError('No Music Assistant players found on this bridge.');
+      }
+    } catch (err) {
+      setMaPlayers([]);
+      setMaError(
+        err instanceof Error ? err.message : typeof err === 'string' ? err : 'Discovery failed',
+      );
+    } finally {
+      setDiscoveringMa(false);
+    }
+  }
+
+  function applyMusicAssistantPlayer(player: MusicAssistantPlayer): void {
+    if (!selectedId) {
+      setSelectedId('musicassistant');
+    }
+    const playerName = player.name ?? player.id;
+    const payload: ZoneTransportConfig = {
+      id: 'musicassistant',
+      bridgeId: maSelectedBridgeId,
+      playerId: player.id,
+      playerName,
+    };
+    setFieldValues({
+      bridgeId: maSelectedBridgeId,
+      playerId: player.id,
+      playerName,
+    });
+    onChange(payload);
+  }
+
   function applySendspinClient(client: SendspinClient): void {
     if (!selectedId) {
       setSelectedId('sendspin');
@@ -2223,14 +2377,30 @@ function ZoneOutputEditor({
     onChange(payload);
   }
 
+  const hasSinkBridge = maBridges === null
+    ? null
+    : maBridges.some((b) => b.mode === 'sink' && b.enabled);
   const moduleOptions = definitions
     .filter((definition) => definition.id !== 'snapcast-cast')
-    .map((definition) => ({
-      id: definition.id,
-      label: definition.label,
-      description: definition.description ?? '',
-      active: definition.id === selectedId,
-    }));
+    .map((definition) => {
+      const active = definition.id === selectedId;
+      // Disable MA output if no sink-mode bridge exists yet — keeps the option
+      // visible so the user knows it's a thing, but blocks selection with a
+      // tooltip pointing them to Content. Leave it enabled while the bridge
+      // list is still loading, or when it's already the saved selection.
+      const maDisabled =
+        definition.id === 'musicassistant' && hasSinkBridge === false && !active;
+      return {
+        id: definition.id,
+        label: definition.label,
+        description: definition.description ?? '',
+        active,
+        disabled: maDisabled,
+        disabledReason: maDisabled
+          ? 'No Music Assistant bridge in sink mode. Configure one under Content first.'
+          : undefined,
+      };
+    });
   const assetBase = import.meta.env.BASE_URL || '/';
   const providerIcon = (name: string) => `${assetBase}${name.replace(/^\//, '')}`;
   const moduleIcons: Record<string, string> = {
@@ -2293,6 +2463,14 @@ function ZoneOutputEditor({
 	  const sendspinDeviceItems = sendspinClients ?? [];
 	  const sonosLoaded = sonosDevices !== null;
 	  const sonosDeviceItems = sonosDevices ?? [];
+	  const maPlayersLoaded = maPlayers !== null;
+	  const maPlayerItems = maPlayers ?? [];
+	  const activeMaPlayerId =
+	    selectedId === 'musicassistant'
+	      ? fieldValues.playerId || ((primary as any)?.playerId as string | undefined) || ''
+	      : primary?.id === 'musicassistant'
+	        ? ((primary as any)?.playerId as string | undefined) ?? ''
+	        : '';
   const activeSonosMatch =
     activeSonosHost && sonosDeviceItems.find((device) => device.host === activeSonosHost);
   const activeSonosLabel =
@@ -2418,10 +2596,11 @@ function ZoneOutputEditor({
               <button
                 key={option.id}
                 type="button"
-                className={`chip chip--sm${option.active ? ' is-active' : ''}`}
+                className={`chip chip--sm${option.active ? ' is-active' : ''}${option.disabled ? ' is-disabled' : ''}`}
                 onClick={() => handleModuleSelect(option.id)}
-                disabled={saving}
+                disabled={saving || option.disabled}
                 aria-pressed={option.active}
+                title={option.disabledReason}
               >
                 {moduleIcons[option.id] ? (
                   <img className="zone-output-chip__icon" src={moduleIcons[option.id]} alt="" aria-hidden="true" />
@@ -2441,7 +2620,8 @@ function ZoneOutputEditor({
             !isGoogleCast &&
             !isSendspin &&
             !isSqueezelite &&
-            !isSnapcast && (
+            !isSnapcast &&
+            !isMusicAssistant && (
             <div className="zone-output-fields">
               {selectedDefinition.fields.map((field) => (
                 <label key={field.id} className="zone-output-field">
@@ -2755,6 +2935,157 @@ function ZoneOutputEditor({
             </div>
           </div>
         )}
+        {isMusicAssistant && (() => {
+          const bridgeIsSource =
+            maBridges !== null && !!maSelectedBridgeId && maBridgeMode !== 'sink';
+          return (
+          <div className="zone-output-discovery">
+            <div className="card card--pad-sm zone-output-discovery-panel zone-output-discovery-panel--visible">
+              <div className="zone-output-discovery-panel__header">
+                <div className="zone-output-discovery-panel__title-stack">
+                  <p className="zone-output-discovery-panel__title">Music Assistant players</p>
+                  <p className="zone-output-discovery-panel__copy">
+                    Pick the MA player that should act as this zone's output. Audio will play directly on that player; this server only proxies commands and mirrors state.
+                  </p>
+                  {!bridgeIsSource && (
+                    <p className="zone-output-discovery-panel__meta">
+                      {discoveredSummary(maPlayersLoaded, discoveringMa, maPlayerItems.length)}
+                      {(() => {
+                        if ((maBridges?.length ?? 0) !== 1) return null;
+                        const single = maBridges?.[0];
+                        if (!single) return null;
+                        return <> · {single.label}</>;
+                      })()}
+                    </p>
+                  )}
+                  {!bridgeIsSource && maError && (
+                    <p className="zone-output-discovery-panel__error" aria-live="polite">
+                      {maError}
+                    </p>
+                  )}
+                </div>
+                {!bridgeIsSource && (
+                  <div className="zone-output-discovery-panel__controls">
+                    <label className="zone-output-search">
+                      <span className="sr-only">Filter players</span>
+                      <input
+                        type="search"
+                        placeholder="Filter players…"
+                        value={deviceQuery}
+                        onChange={(event) => setDeviceQuery(event.target.value)}
+                        disabled={saving}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn btn--secondary btn--compact"
+                      onClick={() => void handleMusicAssistantDiscovery()}
+                      disabled={saving || discoveringMa || !maSelectedBridgeId}
+                    >
+                      {discoveringMa ? 'Refreshing…' : 'Refresh list'}
+                    </button>
+                  </div>
+                )}
+              </div>
+              {(maBridges?.length ?? 0) > 1 && (
+                <div className="zone-output-ma-bridge-tabs" role="tablist" aria-label="Music Assistant bridge">
+                  {(maBridges ?? []).map((bridge) => {
+                    const usable = bridge.mode === 'sink' && bridge.enabled;
+                    const isActive = bridge.id === maSelectedBridgeId;
+                    return (
+                      <button
+                        key={bridge.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        className={`zone-output-ma-bridge-tab${isActive ? ' is-active' : ''}${!usable ? ' is-disabled' : ''}`}
+                        disabled={saving || !usable}
+                        onClick={() => {
+                          setMaSelectedBridgeId(bridge.id);
+                          setMaBridgeMode(bridge.mode);
+                          setMaPlayers(null);
+                        }}
+                      >
+                        <span className="zone-output-ma-bridge-tab__label">{bridge.label}</span>
+                        {bridge.mode !== 'sink' && (
+                          <span className="zone-output-ma-bridge-tab__hint">source mode</span>
+                        )}
+                        {!bridge.enabled && (
+                          <span className="zone-output-ma-bridge-tab__hint">disabled</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {bridgeIsSource && (
+                <div className="zone-output-ma-source-notice" role="alert">
+                  <p className="zone-output-ma-source-notice__title">
+                    Bridge is in source mode
+                  </p>
+                  <p className="zone-output-ma-source-notice__body">
+                    Music Assistant players can only be assigned as a zone output when their bridge is in <strong>sink mode</strong>. Open <strong>Content</strong> and switch this bridge to sink mode, or pick a different bridge above.
+                  </p>
+                </div>
+              )}
+              {!bridgeIsSource && (
+              <div className="zone-device-list zone-device-list--ma list-dividers">
+                {maPlayerItems.map((player) => {
+                  const label = player.name || player.id;
+                  const providerLabel = formatMaProviderLabel(player.provider);
+                  const idTail = player.id.length > 8 ? `…${player.id.slice(-6)}` : player.id;
+                  if (!matchesDeviceQuery(label, player.provider, player.id)) {
+                    return null;
+                  }
+                  const isActive = activeMaPlayerId === player.id;
+                  const unavailable = player.available === false;
+                  const disabledRow = saving || maBridgeMode !== 'sink' || unavailable || player.enabled === false;
+                  return (
+                    <Row
+                      key={player.id}
+                      as="button"
+                      type="button"
+                      className={`zone-device-row zone-device-row--ma${isActive ? ' is-active' : ''}${unavailable ? ' is-unavailable' : ''}`}
+                      onClick={() => applyMusicAssistantPlayer(player)}
+                      disabled={disabledRow}
+                      leading={
+                        <span
+                          className={`zone-device-row__avatar zone-device-row__avatar--ma zone-device-row__avatar--${(player.provider || 'generic').toLowerCase()}`}
+                          aria-hidden="true"
+                        >
+                          {maProviderInitial(player.provider, label)}
+                        </span>
+                      }
+                      title={<span className="row__name">{label}</span>}
+                      subtitle={
+                        <span className="row__subtle zone-device-row__meta">
+                          {providerLabel && <span className="zone-device-row__provider">{providerLabel}</span>}
+                          <span className="zone-device-row__id">{idTail}</span>
+                          {unavailable && <span className="chip chip--sm chip--warn">Offline</span>}
+                          {player.enabled === false && <span className="chip chip--sm chip--muted">Disabled</span>}
+                        </span>
+                      }
+                      actions={
+                        isActive ? <span className="chip chip--sm chip--static is-active">Active</span> : null
+                      }
+                    />
+                  );
+                })}
+                {(discoveringMa || (!maPlayersLoaded && maPlayerItems.length === 0)) &&
+                  Array.from({ length: 3 }).map((_, idx) => (
+                    <Row
+                      key={`ma-placeholder-${idx}`}
+                      className={`zone-device-row zone-device-row--placeholder${discoveringMa ? ' zone-device-row--discovering' : ''}`}
+                      title={<span className="row__name">Music Assistant player</span>}
+                      subtitle={<span className="row__subtle">Discovering…</span>}
+                    />
+                  ))}
+              </div>
+              )}
+            </div>
+          </div>
+          );
+        })()}
         {isSendspin && (
           <div className="zone-output-discovery">
             <div className="card card--pad-sm zone-output-discovery-panel zone-output-discovery-panel--visible">
@@ -4213,11 +4544,17 @@ function resolveZoneStateController(zone: Zone): string {
   const normalized = raw.replace(/[\s_-]+/g, '');
   if (normalized === 'beolink') return 'beolink';
   if (normalized === 'sonos') return 'sonos';
+  if (normalized === 'musicassistant' || normalized === 'ma') return 'musicassistant';
   return 'internal';
 }
 
 function resolveStateControllerBinding(zone: Zone): { selectable: boolean; outputIp: string | null } {
-  const outputIp = extractOutputHostOrIp(getPrimaryTransport(zone));
+  const primary = getPrimaryTransport(zone);
+  // MA state controller binds to the zone's MA output by id, not by IP.
+  if ((primary?.id ?? '').toLowerCase() === 'musicassistant') {
+    return { selectable: true, outputIp: null };
+  }
+  const outputIp = extractOutputHostOrIp(primary);
   return {
     selectable: Boolean(outputIp),
     outputIp,
@@ -4230,6 +4567,11 @@ function buildNextZoneState(
   outputIp: string | null,
 ): ZoneStateConfig {
   const next: ZoneStateConfig = { ...(previous ?? {}) };
+  if (controller === 'musicassistant') {
+    next.controller = 'musicassistant';
+    delete (next as Record<string, unknown>).ip;
+    return next;
+  }
   if ((controller === 'beolink' || controller === 'sonos') && outputIp) {
     next.controller = controller;
     delete (next as Record<string, unknown>).ip;
@@ -4350,6 +4692,40 @@ function extractClientIds(config: ZoneTransportConfig | null): string[] {
   return raw.split(',').map((value) => value.trim()).filter(Boolean);
 }
 
+const MA_PROVIDER_LABELS: Record<string, string> = {
+  airplay: 'AirPlay',
+  sonos: 'Sonos',
+  chromecast: 'Chromecast',
+  googlecast: 'Chromecast',
+  snapcast: 'Snapcast',
+  squeezelite: 'Squeezelite',
+  slimproto: 'Squeezebox',
+  dlna: 'DLNA',
+  upnp: 'DLNA',
+  bluesound: 'Bluesound',
+  heos: 'HEOS',
+  builtin_player: 'Built-in player',
+  sendspin: 'Sendspin',
+  player_group: 'Player group',
+};
+
+function formatMaProviderLabel(provider?: string): string {
+  if (!provider) return '';
+  const key = provider.toLowerCase();
+  if (MA_PROVIDER_LABELS[key]) return MA_PROVIDER_LABELS[key];
+  return provider
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function maProviderInitial(provider?: string, fallback?: string): string {
+  const source = (provider && provider.trim()) || (fallback && fallback.trim()) || '?';
+  const cleaned = source.replace(/^[^a-z0-9]+/i, '');
+  return (cleaned.charAt(0) || '?').toUpperCase();
+}
+
 function describeTransport(config: ZoneTransportConfig | null): string {
   if (!config) return '';
   const record = config as Record<string, unknown>;
@@ -4382,6 +4758,12 @@ function describeTransport(config: ZoneTransportConfig | null): string {
     if (host) return normalizeOutputName(host);
     const controlUrl = readStringField(record, 'controlUrl');
     if (controlUrl) return normalizeOutputName(controlUrl);
+  }
+  if (id === 'musicassistant') {
+    const playerName = readStringField(record, 'playerName');
+    if (playerName) return normalizeOutputName(playerName);
+    const playerId = readStringField(record, 'playerId');
+    if (playerId) return normalizeOutputName(playerId);
   }
   const name = readStringField(record, 'name');
   if (name) return normalizeOutputName(name);

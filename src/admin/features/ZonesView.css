@@ -1284,6 +1284,46 @@
   color: var(--color-subtle);
 }
 
+.zone-state-row--locked {
+  display: flex;
+  width: 100%;
+}
+
+.zone-state-locked {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.45rem 0.75rem;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-text) 4%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--color-text) 18%, transparent);
+  color: var(--color-text);
+  font-size: 0.8rem;
+}
+
+.zone-state-locked__icon {
+  flex-shrink: 0;
+  color: var(--color-subtle);
+}
+
+.zone-state-locked__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.zone-state-locked__value {
+  font-weight: 600;
+}
+
+.zone-state-locked__hint {
+  font-size: 0.72rem;
+  color: var(--color-subtle);
+}
+
 @media (max-width: 720px) {
   .zone-state-row {
     flex-direction: column;
@@ -1889,6 +1929,198 @@
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+}
+
+.zone-output-ma-bridge-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.55rem 0.95rem 0.4rem;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.zone-output-ma-bridge-tab {
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.32rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.zone-output-ma-bridge-tab:hover:not(:disabled) {
+  border-color: var(--color-accent, #2563eb);
+  color: var(--color-text);
+}
+
+.zone-output-ma-bridge-tab.is-active {
+  background: var(--color-accent, #2563eb);
+  border-color: var(--color-accent, #2563eb);
+  color: #fff;
+}
+
+.zone-output-ma-bridge-tab.is-disabled,
+.zone-output-ma-bridge-tab:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.zone-output-ma-bridge-tab__hint {
+  font-size: 0.7rem;
+  font-weight: 500;
+  opacity: 0.85;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.zone-output-ma-source-notice {
+  margin-top: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--color-warn, #c98a18) 45%, transparent);
+  background: color-mix(in srgb, var(--color-warn, #c98a18) 12%, transparent);
+  color: var(--color-text, inherit);
+}
+
+.zone-output-ma-source-notice__title {
+  margin: 0 0 0.25rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.zone-output-ma-source-notice__body {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  opacity: 0.9;
+}
+
+
+/* When the MA player picker is shown, only the player list should scroll —
+   not the whole modal. We let the discovery panel grow to fill remaining space
+   and the device list owns the inner scroll. The flex chain below has to reach
+   from .zones-modal__body all the way down to .zone-device-list--ma. */
+.zones-modal--output:has(.zone-device-list--ma) .zones-modal__body {
+  overflow: hidden;
+}
+
+.zones-modal--output:has(.zone-device-list--ma) .zone-detail-block,
+.zones-modal--output:has(.zone-device-list--ma) .zone-output-modal__layout,
+.zones-modal--output:has(.zone-device-list--ma) .zone-output-config,
+.zones-modal--output:has(.zone-device-list--ma) .zone-output-config__devices,
+.zones-modal--output:has(.zone-device-list--ma) .zone-output-discovery,
+.zones-modal--output:has(.zone-device-list--ma) .zone-output-discovery-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Keep header/summary/output-type rows at their intrinsic size (don't let them grow). */
+.zones-modal--output:has(.zone-device-list--ma) .zone-output-modal__header,
+.zones-modal--output:has(.zone-device-list--ma) .zone-output-modal__summary-card,
+.zones-modal--output:has(.zone-device-list--ma) .zone-output-editor,
+.zones-modal--output:has(.zone-device-list--ma) .zone-output-editor__body,
+.zones-modal--output:has(.zone-device-list--ma) .zone-output-selector,
+.zones-modal--output:has(.zone-device-list--ma) .zone-output-discovery-panel__header,
+.zones-modal--output:has(.zone-device-list--ma) .zone-output-ma-bridge-tabs {
+  flex: 0 0 auto;
+}
+
+.zones-modal--output .zone-output-discovery-panel .zone-device-list--ma {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: stable;
+}
+
+/* Fallback for browsers without :has() — at least cap the list height so it scrolls. */
+@supports not selector(:has(*)) {
+  .zones-modal--output .zone-output-discovery-panel .zone-device-list--ma {
+    max-height: 50vh;
+  }
+}
+
+.zone-device-row--ma .zone-device-row__avatar--ma {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: #fff;
+  background: linear-gradient(135deg, #475569, #1e293b);
+  flex-shrink: 0;
+}
+
+.zone-device-row--ma .zone-device-row__avatar--airplay {
+  background: linear-gradient(135deg, #38bdf8, #1d4ed8);
+}
+
+.zone-device-row--ma .zone-device-row__avatar--sonos {
+  background: linear-gradient(135deg, #0f172a, #334155);
+}
+
+.zone-device-row--ma .zone-device-row__avatar--chromecast,
+.zone-device-row--ma .zone-device-row__avatar--googlecast {
+  background: linear-gradient(135deg, #fb923c, #ea580c);
+}
+
+.zone-device-row--ma .zone-device-row__avatar--snapcast {
+  background: linear-gradient(135deg, #f97316, #b45309);
+}
+
+.zone-device-row--ma .zone-device-row__avatar--squeezelite,
+.zone-device-row--ma .zone-device-row__avatar--slimproto {
+  background: linear-gradient(135deg, #ef4444, #991b1b);
+}
+
+.zone-device-row--ma .zone-device-row__avatar--builtin_player,
+.zone-device-row--ma .zone-device-row__avatar--sendspin {
+  background: linear-gradient(135deg, #14b8a6, #0f766e);
+}
+
+.zone-device-row--ma .zone-device-row__avatar--dlna,
+.zone-device-row--ma .zone-device-row__avatar--upnp {
+  background: linear-gradient(135deg, #a855f7, #6d28d9);
+}
+
+.zone-device-row--ma.is-unavailable {
+  opacity: 0.65;
+}
+
+.zone-device-row__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.zone-device-row__provider {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.zone-device-row__id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.74rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 6px;
+  background: var(--surface-1, rgba(15, 23, 42, 0.06));
+  color: var(--color-muted);
 }
 
 .zone-output-field > span {

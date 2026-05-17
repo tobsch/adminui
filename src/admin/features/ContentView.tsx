@@ -117,6 +117,7 @@ type BridgeFormState = {
   tidalAccessToken: string;
   tidalCountryCode: string;
   youtubeApiKey: string;
+  mode: 'source' | 'sink';
 };
 
 type LineInFormState = {
@@ -560,6 +561,7 @@ const createEmptyBridgeForm = (): BridgeFormState => ({
   tidalAccessToken: '',
   tidalCountryCode: 'US',
   youtubeApiKey: '',
+  mode: 'source',
 });
 
 const createEmptyLineInForm = (): LineInFormState => ({
@@ -1546,6 +1548,7 @@ export default function ContentView(): JSX.Element {
         tidalAccessToken: bridge.tidalAccessToken ?? '',
         tidalCountryCode: bridge.tidalCountryCode ?? 'US',
         youtubeApiKey: bridge.youtubeApiKey ?? '',
+        mode: bridge.mode === 'sink' ? 'sink' : 'source',
       },
       bridgeFeedback: null,
       bridgeModalOpen: true,
@@ -1950,6 +1953,7 @@ export default function ContentView(): JSX.Element {
           ? Math.round(bridgeForm.port)
           : 8095;
       payload.apiKey = bridgeForm.apiKey.trim();
+      payload.mode = bridgeForm.mode === 'sink' ? 'sink' : 'source';
     }
     if (provider === 'applemusic') {
       if (bridgeForm.userToken.trim()) payload.userToken = bridgeForm.userToken.trim();
@@ -3256,6 +3260,8 @@ export default function ContentView(): JSX.Element {
 	                  <div className="content-list list-dividers">
 	                    {spotifyBridges.map((bridge) => {
 	                      const logoUrl = resolveBridgeLogoUrl(bridge.provider);
+	                      const isMusicAssistant = (bridge.provider || '').toLowerCase() === 'musicassistant';
+	                      const bridgeMode: 'source' | 'sink' = bridge.mode === 'sink' ? 'sink' : 'source';
 	                      return (
 	                        <Row
 	                          key={bridge.id}
@@ -3271,7 +3277,23 @@ export default function ContentView(): JSX.Element {
 	                              />
 	                            ) : null
 	                          }
-	                          title={<span className="row__name">{bridge.label ?? bridge.id}</span>}
+	                          title={
+	                            <span className="row__name">
+	                              {bridge.label ?? bridge.id}
+	                              {isMusicAssistant && (
+	                                <span
+	                                  className={`content-ma-mode-pill content-ma-mode-pill--${bridgeMode}`}
+	                                  title={
+	                                    bridgeMode === 'sink'
+	                                      ? 'Sink — MA players appear as Loxone zone outputs'
+	                                      : 'Source — MA streams audio into this server'
+	                                  }
+	                                >
+	                                  {bridgeMode === 'sink' ? 'Sink' : 'Source'}
+	                                </span>
+	                              )}
+	                            </span>
+	                          }
 	                          subtitle={
 	                            <span className="row__code" title={bridge.id}>
 	                              {bridge.id}
@@ -4197,7 +4219,7 @@ export default function ContentView(): JSX.Element {
                           min={1}
                         />
                       </div>
-                      <div className="content-custom-radio-field">
+                      <div className="content-custom-radio-field content-custom-radio-field--span">
                         <label htmlFor="bridge-apikey">API key</label>
                         <p className="content-input-hint">
                           Generate a long-lived token under your Music Assistant account settings.
@@ -4210,6 +4232,54 @@ export default function ContentView(): JSX.Element {
                           placeholder="token"
                           autoComplete="off"
                         />
+                      </div>
+                      <div className="content-custom-radio-field content-custom-radio-field--span">
+                        <label>Integration mode</label>
+                        <p className="content-input-hint">
+                          Choose how Music Assistant integrates with this audio server. You can change this at any time.
+                        </p>
+                        <div className="content-ma-mode-grid" role="radiogroup" aria-label="Music Assistant integration mode">
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={bridgeForm.mode === 'source'}
+                            className={`content-ma-mode-card${bridgeForm.mode === 'source' ? ' is-selected' : ''}`}
+                            onClick={() => updateBridgeForm({ mode: 'source' })}
+                          >
+                            <div className="content-ma-mode-card__head">
+                              <span className="content-ma-mode-card__badge">Source</span>
+                              <span className="content-ma-mode-card__title">MA as a streaming source</span>
+                            </div>
+                            <p className="content-ma-mode-card__lede">
+                              Music Assistant streams audio into this audio server. Each Loxone zone gets a virtual MA player and audio plays through the zone's normal output (sendspin, etc.).
+                            </p>
+                            <ul className="content-ma-mode-card__points">
+                              <li>Audio flows through this server's outputs</li>
+                              <li>Other audio sources (Spotify Connect, line-in, alerts) keep working alongside MA</li>
+                              <li>Best when MA is your music library/streaming brain and Loxone owns the speakers</li>
+                            </ul>
+                          </button>
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={bridgeForm.mode === 'sink'}
+                            className={`content-ma-mode-card${bridgeForm.mode === 'sink' ? ' is-selected' : ''}`}
+                            onClick={() => updateBridgeForm({ mode: 'sink' })}
+                          >
+                            <div className="content-ma-mode-card__head">
+                              <span className="content-ma-mode-card__badge content-ma-mode-card__badge--alt">Sink</span>
+                              <span className="content-ma-mode-card__title">MA players as zone outputs</span>
+                            </div>
+                            <p className="content-ma-mode-card__lede">
+                              Existing Music Assistant players (Sonos, Chromecast, snapcast, …) appear as Loxone zone outputs. Audio plays directly on the MA player; this server only proxies commands and mirrors state.
+                            </p>
+                            <ul className="content-ma-mode-card__points">
+                              <li>No audio passes through this server</li>
+                              <li>Loxone shows live status from MA (now-playing, volume, queue)</li>
+                              <li>Best when Music Assistant is already your primary music server and you just want to mirror it to Loxone — adds MA as an extra link in the chain</li>
+                            </ul>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}

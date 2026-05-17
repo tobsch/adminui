@@ -109,13 +109,38 @@ export interface SpotifyDevice {
 
 export type MusicAssistantPlayerResponse = {
   devices?: MusicAssistantPlayer[];
+  bridgeId?: string | null;
+  bridgeMode?: 'source' | 'sink';
 };
 
 export interface MusicAssistantPlayer {
   id: string;
   name?: string;
   deviceId?: string;
+  provider?: string;
+  type?: string;
+  enabled?: boolean;
+  available?: boolean;
 }
+
+export interface MusicAssistantPlayerDiscovery {
+  devices: MusicAssistantPlayer[];
+  bridgeId: string | null;
+  bridgeMode: 'source' | 'sink';
+}
+
+export interface MusicAssistantBridge {
+  id: string;
+  label: string;
+  enabled: boolean;
+  mode: 'source' | 'sink';
+  host?: string;
+  port?: number;
+}
+
+export type MusicAssistantBridgeResponse = {
+  bridges?: MusicAssistantBridge[];
+};
 
 export type SonosDeviceResponse = {
   devices?: SonosDevice[];
@@ -225,11 +250,28 @@ export async function discoverSpotifyDevices(): Promise<SpotifyDevice[]> {
   return payload.devices ?? [];
 }
 
-export async function discoverMusicAssistantPlayers(): Promise<MusicAssistantPlayer[]> {
-  const payload = await requestJson<MusicAssistantPlayerResponse>(`${API_BASE}/transports/musicassistant/devices`, {
+export async function discoverMusicAssistantPlayers(bridgeId?: string): Promise<MusicAssistantPlayerDiscovery> {
+  const url = new URL(`${API_BASE}/transports/musicassistant/devices`, window.location.origin);
+  if (bridgeId && bridgeId.trim()) {
+    url.searchParams.set('bridgeId', bridgeId.trim());
+  }
+  const target = url.pathname + url.search;
+  const payload = await requestJson<MusicAssistantPlayerResponse>(target, {
     errorMessage: 'Failed to discover Music Assistant players',
   });
-  return payload.devices ?? [];
+  return {
+    devices: payload.devices ?? [],
+    bridgeId: payload.bridgeId ?? null,
+    bridgeMode: payload.bridgeMode ?? 'source',
+  };
+}
+
+export async function getMusicAssistantBridges(): Promise<MusicAssistantBridge[]> {
+  const payload = await requestJson<MusicAssistantBridgeResponse>(
+    `${API_BASE}/transports/musicassistant/bridges`,
+    { errorMessage: 'Failed to load Music Assistant bridges' },
+  );
+  return payload.bridges ?? [];
 }
 
 export async function pingTransport(host: string, port?: number): Promise<{ reachable: boolean }> {

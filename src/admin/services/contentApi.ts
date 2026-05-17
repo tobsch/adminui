@@ -192,6 +192,7 @@ export type SpotifyBridgeConfig = {
   tidalCountryCode?: string;
   youtubeApiKey?: string;
   registerAll?: boolean;
+  mode?: 'source' | 'sink';
 };
 
 export type CreateSpotifyBridgePayload = {
@@ -209,6 +210,7 @@ export type CreateSpotifyBridgePayload = {
   tidalCountryCode?: string;
   youtubeApiKey?: string;
   registerAll?: boolean;
+  mode?: 'source' | 'sink';
 };
 
 export async function createSpotifyBridge(payload: CreateSpotifyBridgePayload): Promise<{ bridge: SpotifyBridgeConfig }> {
