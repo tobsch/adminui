@@ -17,7 +17,7 @@ export default function LoginView({ initialUsername, submitting, notice, error, 
   }, [initialUsername]);
 
   return (
-    <main id="app" className="login-root" aria-labelledby="admin-login-title">
+    <div className="login-root" aria-labelledby="admin-login-title">
       <section className="login-stage" aria-hidden="true">
         <div className="login-orb login-orb--a" />
         <div className="login-orb login-orb--b" />
@@ -87,6 +87,6 @@ export default function LoginView({ initialUsername, submitting, notice, error, 
           </button>
         </form>
       </section>
-    </main>
+    </div>
   );
 }

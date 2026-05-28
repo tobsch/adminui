@@ -97,7 +97,6 @@ export default function SetupView(): JSX.Element {
   const [error, setError] = React.useState<string | null>(null);
   const [status, setStatus] = React.useState<StatusResponse | null>(null);
   const [statusLoading, setStatusLoading] = React.useState(true);
-  const wizardOpenedRef = React.useRef(false);
   const [restarting, setRestarting] = React.useState(false);
   const [inputsSaving, setInputsSaving] = React.useState(false);
   const [ipInput, setIpInput] = React.useState('');
@@ -413,15 +412,6 @@ export default function SetupView(): JSX.Element {
 
   const isPaired = Boolean(status?.paired);
 
-  React.useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (statusLoading) return;
-    if (!isPaired && !wizardOpenedRef.current) {
-      wizardOpenedRef.current = true;
-      window.dispatchEvent(new Event('lox:open-api-wizard'));
-    }
-  }, [isPaired, statusLoading]);
-
   const globalCrossfadeSec = data?.config?.system?.audioserver?.crossfadeSec;
 
   React.useEffect(() => {
@@ -447,8 +437,7 @@ export default function SetupView(): JSX.Element {
             kind="error"
             title="Configuration unavailable"
             message={error}
-            action={{ label: 'Connection wizard', onClick: () => window.dispatchEvent(new Event('lox:open-api-wizard')) }}
-            secondaryAction={{ label: 'Retry', onClick: () => void refreshConfig() }}
+            action={{ label: 'Retry', onClick: () => void refreshConfig() }}
           />
         </div>
       </div>

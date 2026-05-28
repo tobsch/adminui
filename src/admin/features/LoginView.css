@@ -1,23 +1,9 @@
 .login-root {
-  min-height: 100vh;
   display: grid;
   place-items: center;
   padding: clamp(0.9rem, 1.2vw + 0.6rem, 1.6rem);
   position: relative;
   overflow: hidden;
-}
-
-.login-root::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image: url('../images/headerimage.jpg');
-  background-repeat: no-repeat;
-  background-size: cover;
-  background-position: center;
-  filter: grayscale(100%) saturate(0.08) contrast(1.08) brightness(0.62);
-  opacity: 0.5;
 }
 
 .login-root::after {
@@ -241,14 +227,6 @@
   50% {
     transform: translate3d(0, -10px, 0);
   }
-}
-
-:root[data-theme='dark'] .login-root {
-}
-
-:root[data-theme='dark'] .login-root::before {
-  filter: grayscale(100%) saturate(0.1) contrast(1.08) brightness(0.54);
-  opacity: 0.52;
 }
 
 :root[data-theme='dark'] .login-root::after {

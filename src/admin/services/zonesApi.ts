@@ -55,13 +55,6 @@ export type ZonePlaybackState = {
     outputTarget?: string | null;
     outputs?: string[];
     transports?: string[];
-    session?: {
-      state?: string;
-      elapsed?: number;
-      duration?: number;
-      startedAt?: number;
-      updatedAt?: number;
-    };
     streams?: {
       mp3?: string | null;
       pcm?: string | null;

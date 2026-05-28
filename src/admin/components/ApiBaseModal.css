@@ -13,19 +13,6 @@
   overscroll-behavior: contain;
 }
 
-.api-modal-backdrop::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: url('../images/headerimage.jpg');
-  background-repeat: no-repeat;
-  background-size: cover;
-  background-position: center;
-  filter: grayscale(100%) saturate(0.08) contrast(1.08) brightness(0.62);
-  opacity: 0.5;
-  z-index: 0;
-}
-
 .api-modal-backdrop::after {
   content: '';
   position: absolute;

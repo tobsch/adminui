@@ -1,97 +1,47 @@
 import React from 'react';
 import './ApiBaseModal.css';
 import type { StatusResponse } from '../types/api';
-import { formatApiBaseForInput } from '../config/apiConfig';
 import Modal from './Modal';
 
-type ApiBaseModalProps = {
+type PairingModalProps = {
   open: boolean;
-  value: string;
-  error: string | null;
-  saving: boolean;
   status: StatusResponse | null;
-  onChange: (next: string) => void;
-  onSubmit: () => void;
   onContinue: () => void;
 };
 
-export default function ApiBaseModal({
-  open,
-  value,
-  error,
-  saving,
-  status,
-  onChange,
-  onSubmit,
-  onContinue,
-}: ApiBaseModalProps): JSX.Element | null {
+export default function PairingModal({ open, status, onContinue }: PairingModalProps): JSX.Element | null {
   if (!open) return null;
-  const inputRef = React.useRef<HTMLInputElement | null>(null);
   const primaryRef = React.useRef<HTMLButtonElement | null>(null);
-  const needsConnection = !status;
   const isAwaitingPairing = status?.paired === false;
   const isPaired = status?.paired === true;
   const zonesCount = typeof status?.zones === 'number' ? status.zones : null;
   const zonesLabel = zonesCount === null ? '—' : `${zonesCount}`;
   const serialLabel = status?.serial ?? '—';
-  const storedBase = typeof window !== 'undefined' ? window.localStorage.getItem('lox.admin.apiBase') ?? '' : '';
-  const hostLabel = value || formatApiBaseForInput(storedBase) || '—';
+  const hostLabel = typeof window !== 'undefined' ? window.location.host || '—' : '—';
 
   return (
     <Modal
       open={open}
-      onClose={() => {
-        if (!needsConnection) onContinue();
-      }}
+      onClose={onContinue}
       backdropClassName="api-modal-backdrop"
       dialogClassName="api-modal"
       ariaLabelledBy="api-modal-title"
-      closeOnBackdrop={!needsConnection}
-      closeOnEscape={!needsConnection}
+      closeOnBackdrop
+      closeOnEscape
       bodyClasses={['modal-open', 'modal-open--wizard']}
-      initialFocusRef={needsConnection ? inputRef : primaryRef}
+      initialFocusRef={primaryRef}
     >
       <div className="api-modal__header">
         <div>
           <p className="api-modal__eyebrow">Setup wizard</p>
-          <h3 id="api-modal-title">{needsConnection ? 'AudioServer connection' : 'Awaiting Miniserver config'}</h3>
-          <p className="api-modal__hint">
-            {needsConnection
-              ? 'Enter the AudioServer IP or hostname.'
-              : 'Waiting for the Miniserver to push an audio configuration.'}
-          </p>
-          {needsConnection ? (
-            <p className="api-modal__hint api-modal__hint-secondary">
-              Use the IP/host: <strong>{hostLabel}</strong>.
-            </p>
-          ) : null}
+          <h3 id="api-modal-title">Awaiting Miniserver config</h3>
+          <p className="api-modal__hint">Waiting for the Miniserver to push an audio configuration.</p>
         </div>
-        {!needsConnection ? (
-          <button type="button" className="api-modal__close" onClick={onContinue} aria-label="Close wizard">
-            ×
-          </button>
-        ) : null}
+        <button type="button" className="api-modal__close" onClick={onContinue} aria-label="Close wizard">
+          ×
+        </button>
       </div>
-      {needsConnection ? (
-        <div className="api-modal__connect">
-          <div className="api-modal__body">
-            <label htmlFor="api-base-input">AudioServer IP/host</label>
-            <input
-              id="api-base-input"
-              ref={inputRef}
-              value={value}
-              placeholder="192.168.1.209 or audioserver.local"
-              onChange={(event) => onChange(event.target.value)}
-            />
-            {error && <p className="api-modal__error">{error}</p>}
-          </div>
-          <div className="api-modal__actions">
-            <button type="button" className="primary" onClick={onSubmit} disabled={saving}>
-              {saving ? 'Checking…' : 'Connect'}
-            </button>
-          </div>
-        </div>
-      ) : isAwaitingPairing ? (
+      {isAwaitingPairing ? (
         <div className="api-modal__pairing-layout">
           <div className="api-modal__waiting">
             <span className="api-modal__waiting-indicator" aria-hidden="true" />
