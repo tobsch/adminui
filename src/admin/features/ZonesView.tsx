@@ -1702,12 +1702,33 @@ function ZoneOutputEditor({
       : primary?.id === 'googleCast'
         ? (primary as any)?.host ?? ''
         : '';
-  const activeSendspinId =
-    selectedId === 'sendspin'
-      ? fieldValues.clientId || (primary as any)?.clientId || ''
-      : primary?.id === 'sendspin'
-        ? (primary as any)?.clientId ?? ''
-        : '';
+  // Sendspin supports multiple clients per zone (clientIds[]). The UI carries
+  // them as a CSV string in fieldValues.clientIds (same shape as Snapcast);
+  // a legacy single clientId is migrated on load. activeSendspinId stays as the
+  // first id so existing label/summary logic keeps working.
+  const activeSendspinIds: string[] = (() => {
+    if (selectedId === 'sendspin') {
+      const csv = (fieldValues.clientIds ?? '')
+        .split(',')
+        .map((c) => c.trim())
+        .filter(Boolean);
+      if (csv.length) return csv;
+      const legacy = (fieldValues.clientId ?? '').trim();
+      return legacy ? [legacy] : [];
+    }
+    if (primary?.id === 'sendspin') {
+      const rec = primary as Record<string, unknown>;
+      if (Array.isArray(rec.clientIds)) {
+        return (rec.clientIds as unknown[]).map((v) => String(v).trim()).filter(Boolean);
+      }
+      if (typeof rec.clientIds === 'string') {
+        return rec.clientIds.split(',').map((c) => c.trim()).filter(Boolean);
+      }
+      if (typeof rec.clientId === 'string' && rec.clientId.trim()) return [rec.clientId.trim()];
+    }
+    return [];
+  })();
+  const activeSendspinId = activeSendspinIds[0] ?? '';
   const activeSqueezeliteId =
     selectedId === 'squeezelite'
       ? fieldValues.playerId || (primary as any)?.playerId || ''
@@ -2264,11 +2285,17 @@ function ZoneOutputEditor({
     if (!selectedId) {
       setSelectedId('sendspin');
     }
+    // Toggle this client in/out of the zone's clientIds list (multi-select).
+    const id = client.clientId;
+    const next = activeSendspinIds.includes(id)
+      ? activeSendspinIds.filter((c) => c !== id)
+      : [...activeSendspinIds, id];
+    const clientIds = next.join(',');
     const payload: ZoneTransportConfig = {
       id: 'sendspin',
-      clientId: client.clientId,
-    };
-    setFieldValues({ clientId: client.clientId });
+      clientIds,
+    } as any;
+    setFieldValues({ clientIds });
     onChange(payload);
   }
 
@@ -2508,20 +2535,28 @@ function ZoneOutputEditor({
     .split(',')
     .map((c) => c.trim())
     .filter(Boolean);
+  // selected client ids that aren't in the discovered list (still show as active)
+  const sendspinExtraIds = activeSendspinIds.filter(
+    (id) => !sendspinDeviceItems.some((client) => client.clientId === id),
+  );
   const sendspinTiles = sendspinLoaded
     ? [
         ...sendspinDeviceItems.map((client) => ({
           device: client,
           host: client.clientId,
-          active: activeSendspinId === client.clientId,
+          active: activeSendspinIds.includes(client.clientId),
         })),
-        ...(!activeSendspinMatch && activeSendspinId
-          ? [{ device: activeSendspinMatch, host: activeSendspinId, active: true }]
-          : []),
+        ...sendspinExtraIds.map((id) => ({
+          device: sendspinDeviceItems.find((c) => c.clientId === id),
+          host: id,
+          active: true,
+        })),
       ]
-    : activeSendspinId
-      ? [{ device: activeSendspinMatch, host: activeSendspinId, active: true }]
-      : [];
+    : activeSendspinIds.map((id) => ({
+        device: sendspinDeviceItems.find((c) => c.clientId === id),
+        host: id,
+        active: true,
+      }));
   const squeezeliteTiles = squeezeliteLoaded
     ? [
         ...squeezeliteDeviceItems.map((client) => ({
@@ -4731,6 +4766,14 @@ function describeTransport(config: ZoneTransportConfig | null): string {
   const record = config as Record<string, unknown>;
   const id = (config.id ?? '').toLowerCase();
   if (id === 'sendspin') {
+    const rawIds = record.clientIds;
+    const ids = Array.isArray(rawIds)
+      ? rawIds.map((v) => String(v).trim()).filter(Boolean)
+      : (readStringField(record, 'clientIds') ?? '').split(',').map((c) => c.trim()).filter(Boolean);
+    if (ids.length) {
+      const first = normalizeOutputName(ids[0]);
+      return ids.length > 1 ? `${first} +${ids.length - 1}` : first;
+    }
     const clientId = readStringField(record, 'clientId');
     if (clientId) return normalizeOutputName(clientId);
   }
@@ -4795,13 +4838,26 @@ function normalizeOutputName(value: string): string {
 function extractTransportFields(config: ZoneTransportConfig | null): Record<string, string> {
   if (!config) return {};
   const record = config as Record<string, unknown>;
-  return Object.entries(record).reduce<Record<string, string>>((acc, [key, value]) => {
+  const acc = Object.entries(record).reduce<Record<string, string>>((acc, [key, value]) => {
     if (key === 'id') return acc;
     if (typeof value === 'string') {
       acc[key] = value;
     }
     return acc;
   }, {});
+  // Multi-client (Sendspin/Snapcast): coerce a clientIds array to the CSV form
+  // the picker uses, and migrate a legacy single Sendspin clientId into
+  // clientIds so the multi-select shows the saved selection.
+  if (Array.isArray(record.clientIds)) {
+    acc.clientIds = (record.clientIds as unknown[])
+      .map((v) => (typeof v === 'string' ? v.trim() : ''))
+      .filter(Boolean)
+      .join(',');
+  }
+  if (config.id === 'sendspin' && !acc.clientIds && typeof record.clientId === 'string' && record.clientId.trim()) {
+    acc.clientIds = record.clientId.trim();
+  }
+  return acc;
 }
 
 function extractDefaultFieldValues(
