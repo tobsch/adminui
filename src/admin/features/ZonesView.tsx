@@ -1672,6 +1672,11 @@ function ZoneOutputEditor({
   const [sendspinClients, setSendspinClients] = React.useState<SendspinClient[] | null>(null);
   const [discoveringSendspin, setDiscoveringSendspin] = React.useState(false);
   const [sendspinError, setSendspinError] = React.useState<string | null>(null);
+  // Listen-only satellite clients (e.g. a subwoofer) fed the same audio as the
+  // primary Sendspin client. Persisted on the zone output as `satellites`.
+  const [satelliteIds, setSatelliteIds] = React.useState<string[]>(
+    () => extractSatelliteIds(primary),
+  );
   const [squeezeliteClients, setSqueezeliteClients] = React.useState<SqueezeliteClient[] | null>(
     null,
   );
@@ -1785,6 +1790,7 @@ function ZoneOutputEditor({
     const nextId = primary?.id === 'snapcast-cast' ? 'snapcast' : primary?.id ?? '';
     setSelectedId(nextId);
     setFieldValues(extractTransportFields(primary));
+    setSatelliteIds(extractSatelliteIds(primary));
   }, [primary]);
 
   const selectedDefinition = selectedId ? definitionMap.get(selectedId) ?? null : null;
@@ -2260,16 +2266,34 @@ function ZoneOutputEditor({
     onChange(payload);
   }
 
+  function buildSendspinPayload(clientId: string, satellites: string[]): ZoneTransportConfig {
+    const payload: Record<string, unknown> = { id: 'sendspin', clientId };
+    const cleaned = satellites.filter((id) => id && id !== clientId);
+    if (cleaned.length > 0) {
+      payload.satellites = cleaned.map((id) => ({ clientId: id }));
+    }
+    return payload as ZoneTransportConfig;
+  }
+
   function applySendspinClient(client: SendspinClient): void {
     if (!selectedId) {
       setSelectedId('sendspin');
     }
-    const payload: ZoneTransportConfig = {
-      id: 'sendspin',
-      clientId: client.clientId,
-    };
+    // Keep any configured satellites, but a client promoted to primary can't also
+    // be its own satellite.
+    const nextSatellites = satelliteIds.filter((id) => id !== client.clientId);
+    setSatelliteIds(nextSatellites);
     setFieldValues({ clientId: client.clientId });
-    onChange(payload);
+    onChange(buildSendspinPayload(client.clientId, nextSatellites));
+  }
+
+  function toggleSatellite(clientId: string): void {
+    const primaryClientId = activeSendspinId || (primary as { clientId?: string } | null)?.clientId || '';
+    const next = satelliteIds.includes(clientId)
+      ? satelliteIds.filter((id) => id !== clientId)
+      : [...satelliteIds, clientId];
+    setSatelliteIds(next);
+    onChange(buildSendspinPayload(primaryClientId, next));
   }
 
   function applySendspinCastDevice(device: GoogleCastDevice): void {
@@ -3153,10 +3177,71 @@ function ZoneOutputEditor({
                       disabled={saving}
                       title={<span className="row__name">{friendly.primary}</span>}
                       subtitle={<span className="row__subtle">{friendly.secondary || 'Sendspin'}</span>}
-                      actions={item.active ? <span className="chip chip--sm chip--static is-active">Active</span> : null}
+                      actions={
+                        item.active ? (
+                          <span className="chip chip--sm chip--static is-active">Active</span>
+                        ) : (
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            className={`chip chip--sm zone-satellite-chip${satelliteIds.includes(client.clientId) ? ' is-active' : ''}`}
+                            aria-pressed={satelliteIds.includes(client.clientId)}
+                            title="Add as a listen-only satellite (e.g. a subwoofer)"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              toggleSatellite(client.clientId);
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                toggleSatellite(client.clientId);
+                              }
+                            }}
+                          >
+                            {satelliteIds.includes(client.clientId) ? '✓ Satellite' : '+ Satellite'}
+                          </span>
+                        )
+                      }
                     />
                   );
                 })}
+                {satelliteIds
+                  .filter(
+                    (id) =>
+                      id !== activeSendspinId &&
+                      !(sendspinClients ?? []).some((client) => client.clientId === id),
+                  )
+                  .map((id) => (
+                    <Row
+                      key={`sendspin-sat-offline-${id}`}
+                      className="zone-device-row is-active zone-device-row--static"
+                      title={<span className="row__name">{id}</span>}
+                      subtitle={<span className="row__subtle">Satellite · offline</span>}
+                      actions={
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          className="chip chip--sm zone-satellite-chip is-active"
+                          aria-pressed
+                          title="Remove satellite"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            toggleSatellite(id);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              toggleSatellite(id);
+                            }
+                          }}
+                        >
+                          ✓ Satellite
+                        </span>
+                      }
+                    />
+                  ))}
                 {activeSendspinCastHost &&
                   !castDeviceItems.some(
                     (device) => (device.address || device.host) === activeSendspinCastHost,
@@ -3217,6 +3302,10 @@ function ZoneOutputEditor({
                     />
                   ))}
               </div>
+              <p className="zone-output-discovery-panel__copy zone-satellite-hint">
+                Tap a client to make it the main output, or <strong>＋ Satellite</strong> to add it
+                as a listen-only satellite (e.g. a subwoofer) — same time-synced audio.
+              </p>
             </div>
           </div>
         )}
@@ -4732,7 +4821,13 @@ function describeTransport(config: ZoneTransportConfig | null): string {
   const id = (config.id ?? '').toLowerCase();
   if (id === 'sendspin') {
     const clientId = readStringField(record, 'clientId');
-    if (clientId) return normalizeOutputName(clientId);
+    if (clientId) {
+      const base = normalizeOutputName(clientId);
+      const sats = extractSatelliteIds(config);
+      if (sats.length === 1) return `${base} + ${normalizeOutputName(sats[0]!)}`;
+      if (sats.length > 1) return `${base} + ${sats.length} satellites`;
+      return base;
+    }
   }
   if (id === 'snapcast') {
     const clientIds = readStringField(record, 'clientIds');
@@ -4790,6 +4885,22 @@ function normalizeOutputName(value: string): string {
     normalized = normalized.slice(0, -12);
   }
   return normalized || trimmed;
+}
+
+function extractSatelliteIds(config: ZoneTransportConfig | null): string[] {
+  if (!config) return [];
+  const raw = (config as { satellites?: unknown }).satellites;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((entry) => {
+      if (typeof entry === 'string') return entry;
+      if (entry && typeof entry === 'object') {
+        const id = (entry as { clientId?: unknown }).clientId;
+        return typeof id === 'string' ? id : '';
+      }
+      return '';
+    })
+    .filter((id): id is string => id.length > 0);
 }
 
 function extractTransportFields(config: ZoneTransportConfig | null): Record<string, string> {
